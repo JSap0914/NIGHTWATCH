@@ -76,6 +76,37 @@ METEOR_TOOLS: List[Tool] = [
         category=ToolCategory.METEOR,
         parameters=[]
     ),
+
+    # -------------------------------------------------------------------------
+    # NEO TRACKING TOOLS
+    # -------------------------------------------------------------------------
+    Tool(
+        name="get_neo_approaches",
+        description="Get upcoming Near-Earth Object close approaches. Shows asteroids and "
+                    "comets passing near Earth, with size, velocity, and miss distance. "
+                    "Highlights potentially hazardous asteroids.",
+        category=ToolCategory.METEOR,
+        parameters=[
+            ToolParameter(
+                name="days",
+                type="integer",
+                description="Number of days to look ahead (1-7, default 7)",
+                required=False
+            )
+        ]
+    ),
+
+    # -------------------------------------------------------------------------
+    # HOURLY SCAN TOOLS
+    # -------------------------------------------------------------------------
+    Tool(
+        name="run_hourly_scan",
+        description="Execute a full hourly sky scan. Checks all data sources (CNEOS fireballs, "
+                    "NEO approaches, meteor showers) using the Hopi circles methodology, "
+                    "scanning outward from the primary site through expanding circles.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
 ]
 
 
@@ -130,6 +161,10 @@ class MeteorToolHandler:
             return await self._check_for_fireballs()
         elif tool_name == "get_active_watch_windows":
             return await self._get_active_watch_windows()
+        elif tool_name == "get_neo_approaches":
+            return await self._get_neo_approaches(arguments)
+        elif tool_name == "run_hourly_scan":
+            return await self._run_hourly_scan()
         else:
             return f"Unknown meteor tool: {tool_name}"
 
@@ -244,3 +279,45 @@ class MeteorToolHandler:
             return response
 
         return f"{len(windows)} active watch windows covering {windows[0].location_name} and other locations."
+
+    async def _get_neo_approaches(self, arguments: dict) -> str:
+        """Handle get_neo_approaches tool."""
+        days = arguments.get("days", 7)
+        try:
+            days = int(days)
+        except (ValueError, TypeError):
+            days = 7
+
+        result = await self.service.get_neo_approaches(days=days)
+
+        # Parse for voice - summarize key stats
+        lines = result.split('\n')
+        if "No NEO" in result:
+            return "No near-Earth object close approaches found for the requested period."
+
+        total = 0
+        hazardous = 0
+        for line in lines:
+            if "POTENTIALLY HAZARDOUS:" in line:
+                hazardous = int(line.split(":")[1].strip())
+            if "Total approaches:" in line:
+                total = int(line.split(":")[1].strip())
+
+        parts = [f"{total} near-Earth objects approaching in the next {days} days"]
+        if hazardous > 0:
+            parts.append(f"{hazardous} classified as potentially hazardous")
+        return ". ".join(parts) + "."
+
+    async def _run_hourly_scan(self) -> str:
+        """Handle run_hourly_scan tool."""
+        result = await self.service.run_hourly_scan()
+
+        # Parse for voice
+        event_count = 0
+        for line in result.split('\n'):
+            if "events-found:" in line:
+                event_count = int(line.split(":")[1].strip())
+            if "sky-quiet:" in line:
+                return "Hourly scan complete. Sky is quiet, no events detected."
+
+        return f"Hourly scan complete. {event_count} events found across all data sources. Check the scan report for details."

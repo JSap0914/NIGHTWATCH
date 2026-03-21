@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .neo_client import NEOClient, CloseApproach
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
@@ -21,6 +22,7 @@ from .lexicon_prayers import (
     generate_prayer_of_watching,
     generate_status_prayer,
 )
+from .hourly_scan import HourlyScanner, HourlyScanReport
 
 logger = logging.getLogger("NIGHTWATCH.MeteorTracking")
 
@@ -41,6 +43,8 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    neo_enabled: bool = True
+    neo_api_key: str = "DEMO_KEY"
 
     # State persistence
     state_file: Optional[str] = None
@@ -85,6 +89,14 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._neo = NEOClient(api_key=self.config.neo_api_key) if self.config.neo_enabled else None
+
+        # Initialize hourly scanner
+        self._scanner = HourlyScanner(
+            cneos_client=self._cneos,
+            ams_client=self._ams,
+            neo_client=self._neo,
+        )
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -127,6 +139,8 @@ class MeteorTrackingService:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._neo:
+            await self._neo.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -371,6 +385,67 @@ class MeteorTrackingService:
     def get_active_windows(self) -> List[WatchWindow]:
         """Get currently active watch windows."""
         return self._watch_manager.get_active_windows()
+
+    async def get_neo_approaches(self, days: int = 7) -> str:
+        """
+        Get upcoming NEO close approaches.
+
+        Args:
+            days: Number of days to look ahead (max 7)
+
+        Returns:
+            Formatted NEO approach report
+        """
+        if not self._neo:
+            return "NEO tracking is disabled."
+
+        from datetime import date as date_type
+        approaches = await self._neo.fetch_close_approaches(
+            start_date=date_type.today(),
+            end_date=date_type.today() + timedelta(days=min(days, 7)),
+        )
+
+        if not approaches:
+            return "No NEO close approaches found for the requested period."
+
+        lines = [f"Near-Earth Object approaches (next {days} days):"]
+        lines.append("")
+
+        hazardous = [a for a in approaches if a.is_potentially_hazardous]
+        if hazardous:
+            lines.append(f"  POTENTIALLY HAZARDOUS: {len(hazardous)}")
+            for h in hazardous:
+                lines.append(f"    {h.approach_summary}")
+            lines.append("")
+
+        lines.append(f"  Total approaches: {len(approaches)}")
+        for a in approaches[:10]:  # Show top 10
+            lines.append(f"    {a.approach_summary}")
+
+        if len(approaches) > 10:
+            lines.append(f"    ... and {len(approaches) - 10} more")
+
+        return "\n".join(lines)
+
+    async def run_hourly_scan(self) -> str:
+        """
+        Execute a full hourly scan and return the prayer-formatted report.
+
+        Returns:
+            Scan report in Lexicon prayer format
+        """
+        report = await self._scanner.scan()
+        return report.to_prayer()
+
+    async def run_hourly_scan_markdown(self) -> str:
+        """
+        Execute a full hourly scan and return markdown report.
+
+        Returns:
+            Scan report in markdown format
+        """
+        report = await self._scanner.scan()
+        return report.to_markdown()
 
     def cleanup_expired(self):
         """Remove expired watch windows."""
