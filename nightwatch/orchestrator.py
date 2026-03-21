@@ -81,6 +81,7 @@ __all__ = [
     "QueuedCommand",
     "EventBus",
     "EventSubscription",
+    "MeteorServiceProtocol",
 ]
 
 
@@ -386,6 +387,12 @@ class EventType(Enum):
     SESSION_STARTED = "session_started"
     SESSION_ENDED = "session_ended"
     IMAGE_CAPTURED = "image_captured"
+
+    # Meteor events
+    METEOR_FIREBALL_DETECTED = "meteor_fireball_detected"
+    METEOR_WATCH_STARTED = "meteor_watch_started"
+    METEOR_WATCH_ENDED = "meteor_watch_ended"
+    METEOR_SHOWER_APPROACHING = "meteor_shower_approaching"
 
     # System events
     SERVICE_STARTED = "service_started"
@@ -1004,6 +1011,34 @@ class PowerServiceProtocol(ServiceProtocol, Protocol):
         ...
 
 
+class MeteorServiceProtocol(ServiceProtocol, Protocol):
+    """Protocol for meteor tracking service."""
+
+    async def add_watch(self, text: str) -> str:
+        """Add a watch window from natural language."""
+        ...
+
+    async def get_status(self) -> str:
+        """Get current meteor tracking status."""
+        ...
+
+    async def get_shower_info(self, shower_name: Optional[str] = None) -> str:
+        """Get meteor shower information."""
+        ...
+
+    async def check_now(self) -> str:
+        """Manually trigger a fireball check."""
+        ...
+
+    def get_active_windows(self) -> List[Any]:
+        """Get currently active watch windows."""
+        ...
+
+    def cleanup_expired(self) -> None:
+        """Remove expired watch windows."""
+        ...
+
+
 class EnclosureServiceProtocol(ServiceProtocol, Protocol):
     """Protocol for enclosure/roof service."""
 
@@ -1476,6 +1511,11 @@ class Orchestrator:
         return self.registry.get("power")
 
     @property
+    def meteor(self) -> Optional[MeteorServiceProtocol]:
+        """Get meteor tracking service."""
+        return self.registry.get("meteor")
+
+    @property
     def enclosure(self) -> Optional[EnclosureServiceProtocol]:
         """Get enclosure service."""
         return self.registry.get("enclosure")
@@ -1527,6 +1567,10 @@ class Orchestrator:
     def register_power(self, service: PowerServiceProtocol, required: bool = False):
         """Register power management service (Step 225)."""
         self.registry.register("power", service, required)
+
+    def register_meteor(self, service: MeteorServiceProtocol, required: bool = False):
+        """Register meteor tracking service."""
+        self.registry.register("meteor", service, required)
 
     def register_enclosure(self, service: EnclosureServiceProtocol, required: bool = False):
         """Register enclosure/roof service (Step 226)."""

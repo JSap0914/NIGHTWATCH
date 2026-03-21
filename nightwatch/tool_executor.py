@@ -189,6 +189,13 @@ class ToolExecutor:
         self.register_handler("end_session", self._handle_end_session)
         self.register_handler("get_session_status", self._handle_get_session_status)
 
+        # Meteor tracking
+        self.register_handler("meteor_watch", self._handle_meteor_watch)
+        self.register_handler("meteor_status", self._handle_meteor_status)
+        self.register_handler("meteor_check", self._handle_meteor_check)
+        self.register_handler("meteor_showers", self._handle_meteor_showers)
+        self.register_handler("meteor_shower_info", self._handle_meteor_shower_info)
+
     # =========================================================================
     # Execution
     # =========================================================================
@@ -952,6 +959,147 @@ class ToolExecutor:
                 "current_target": session.current_target.name if session.current_target else None,
             },
         )
+
+    # =========================================================================
+    # Meteor Tracking Handlers
+    # =========================================================================
+
+    async def _handle_meteor_watch(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle meteor_watch tool — add a watch window from natural language."""
+        if not self.orchestrator.meteor:
+            return ToolResult(
+                tool_name="meteor_watch",
+                status=ToolStatus.ERROR,
+                error="Meteor tracking service not available",
+                message="The meteor tracking service is not running",
+            )
+
+        text = params.get("text", params.get("request", ""))
+        if not text:
+            return ToolResult(
+                tool_name="meteor_watch",
+                status=ToolStatus.ERROR,
+                error="No watch request provided",
+                message="Please describe what you want to watch for",
+            )
+
+        try:
+            result = await self.orchestrator.meteor.add_watch(text)
+            return ToolResult(
+                tool_name="meteor_watch",
+                status=ToolStatus.SUCCESS,
+                message=result,
+                data={"request": text},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="meteor_watch",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error creating watch window: {e}",
+            )
+
+    async def _handle_meteor_status(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle meteor_status tool — get current tracking status."""
+        if not self.orchestrator.meteor:
+            return ToolResult(
+                tool_name="meteor_status",
+                status=ToolStatus.ERROR,
+                error="Meteor tracking service not available",
+                message="The meteor tracking service is not running",
+            )
+
+        try:
+            status = await self.orchestrator.meteor.get_status()
+            return ToolResult(
+                tool_name="meteor_status",
+                status=ToolStatus.SUCCESS,
+                message=status,
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="meteor_status",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error getting meteor status: {e}",
+            )
+
+    async def _handle_meteor_check(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle meteor_check tool — manually trigger a fireball check."""
+        if not self.orchestrator.meteor:
+            return ToolResult(
+                tool_name="meteor_check",
+                status=ToolStatus.ERROR,
+                error="Meteor tracking service not available",
+                message="The meteor tracking service is not running",
+            )
+
+        try:
+            result = await self.orchestrator.meteor.check_now()
+            return ToolResult(
+                tool_name="meteor_check",
+                status=ToolStatus.SUCCESS,
+                message=result,
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="meteor_check",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error checking for fireballs: {e}",
+            )
+
+    async def _handle_meteor_showers(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle meteor_showers tool — get upcoming shower info."""
+        if not self.orchestrator.meteor:
+            return ToolResult(
+                tool_name="meteor_showers",
+                status=ToolStatus.ERROR,
+                error="Meteor tracking service not available",
+                message="The meteor tracking service is not running",
+            )
+
+        try:
+            info = await self.orchestrator.meteor.get_shower_info()
+            return ToolResult(
+                tool_name="meteor_showers",
+                status=ToolStatus.SUCCESS,
+                message=info,
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="meteor_showers",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error getting shower info: {e}",
+            )
+
+    async def _handle_meteor_shower_info(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle meteor_shower_info tool — get info about a specific shower."""
+        if not self.orchestrator.meteor:
+            return ToolResult(
+                tool_name="meteor_shower_info",
+                status=ToolStatus.ERROR,
+                error="Meteor tracking service not available",
+                message="The meteor tracking service is not running",
+            )
+
+        shower_name = params.get("shower_name", params.get("name", ""))
+        try:
+            info = await self.orchestrator.meteor.get_shower_info(shower_name or None)
+            return ToolResult(
+                tool_name="meteor_shower_info",
+                status=ToolStatus.SUCCESS,
+                message=info,
+                data={"shower_name": shower_name},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="meteor_shower_info",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error getting shower info: {e}",
+            )
 
     # =========================================================================
     # Coordinate Parsing Helpers

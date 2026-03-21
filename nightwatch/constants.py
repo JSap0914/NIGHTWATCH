@@ -229,3 +229,25 @@ LLM_DEFAULT_TEMPERATURE: Final[float] = 0.7
 # Audio settings
 AUDIO_SAMPLE_RATE_HZ: Final[int] = 16000
 AUDIO_CHANNELS: Final[int] = 1
+
+# =============================================================================
+# Meteor Tracking
+# =============================================================================
+
+# Fireball detection thresholds
+METEOR_MIN_MAGNITUDE: Final[float] = -4.0  # Minimum brightness to alert
+METEOR_DEBRIS_MAGNITUDE: Final[float] = -8.0  # Bright enough for possible debris
+METEOR_VISIBILITY_ALT_KM: Final[float] = 80.0  # Typical fireball altitude
+
+# Search pattern defaults (Hopi circles)
+HOPI_INITIAL_RADIUS_MI: Final[float] = 10.0
+HOPI_EXPANSION_FACTOR: Final[float] = 2.0
+HOPI_MAX_RADIUS_MI: Final[float] = 100.0
+HOPI_NUM_CIRCLES: Final[int] = 5
+
+# Polling intervals (seconds)
+METEOR_POLL_INTERVAL_SEC: Final[float] = 1800.0  # 30 minutes
+METEOR_ALERT_POLL_SEC: Final[float] = 300.0  # 5 minutes during active watch
+
+# Maximum distance for fireball alerts (km)
+METEOR_MAX_ALERT_DISTANCE_KM: Final[float] = 1000.0
