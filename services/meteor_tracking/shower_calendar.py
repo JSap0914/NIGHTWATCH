@@ -53,6 +53,30 @@ METEOR_SHOWERS_2026 = [
         notes="Sharp peak, only ~6 hours at maximum"
     ),
     MeteorShower(
+        name="Gamma Normids",
+        peak_start=date(2026, 3, 13),
+        peak_end=date(2026, 3, 15),
+        zhr=6,
+        radiant_ra=249.0,
+        radiant_dec=-50.0,
+        radiant_constellation="Norma",
+        velocity_km_s=56.0,
+        parent_body=None,
+        notes="Southern hemisphere shower, active Feb 25 - Mar 28"
+    ),
+    MeteorShower(
+        name="Virginids",
+        peak_start=date(2026, 3, 24),
+        peak_end=date(2026, 4, 15),
+        zhr=5,
+        radiant_ra=186.0,
+        radiant_dec=-4.0,
+        radiant_constellation="Virgo",
+        velocity_km_s=30.0,
+        parent_body=None,
+        notes="Diffuse complex, multiple radiants active Feb-Apr"
+    ),
+    MeteorShower(
         name="Lyrids",
         peak_start=date(2026, 4, 21),
         peak_end=date(2026, 4, 22),
