@@ -168,18 +168,63 @@ do-good-us.
 
 ---
 
+## SPACE WEATHER ALERT: G2 Geomagnetic Storm Watch (Active)
+
+- **Status**: G1-G2 storm watch active through Mar 21
+- **Source**: CME from M2.7 flare (AR4392, Mar 16) + M2.75 flare (Mar 18) + coronal hole HSS
+- **Impact**: Additional CME arrival expected today, could reach G2 (moderate)
+- **Flare outlook**: M-class 35%, X-class 10% — AR4392 (beta-gamma) remains primary driver
+- **Aurora**: Possible as far south as Illinois
+- **Source**: NOAA SWPC, NASA DONKI
+
+---
+
 ## March 2026 Activity Summary
 
-| Date | Event | Type | Location | Magnitude | Distance from Home |
-|------|-------|------|----------|-----------|-------------------|
-| Mar 2 | Louisiana Fireball | Sporadic meteor | 32.5N 91.5W | Moderate | ~1,500 mi |
-| Mar 11 | 2026 CC3 flyby | NEO close approach | Space | N/A | 976,000 mi |
-| Mar 12 | 2026 EG1 flyby | NEO close approach | Space | N/A | 197,466 mi |
-| **Mar 17** | **Ohio Fireball** | **Asteroid impact** | **41.4N 82.2W** | **< -15** | **~1,800 mi** |
-| Mar 21 | 2026 FS flyby | NEO close approach | Space | N/A | 503,000 mi |
-| Mar 21 | 20 Massalia opposition | Main belt | Observable | N/A | N/A |
+### Fireball Events (8 AMS-reported events in March)
 
-**5 major fireballs reported over US since March 2** (per SecureIoT.house tracking)
+| AMS Event | Date (UTC) | Reports | Location | Notes |
+|-----------|-----------|---------|----------|-------|
+| 1402-2026 | Mar 3 00:32 | 35 | NE US/Canada | CT, MA, NH, NJ, NY, ON, PA, QC, RI, VT |
+| 1411-2026 | Mar 4 05:12 | 23 | Pacific NW | BC, WA (1 video) |
+| 1563-2026 | Mar 9 01:44 | 236 | Mid-Atlantic/Midwest | 2 videos — CT, DC, IN, MD, MI, NC, NJ, NY, OH, PA, VA, WV |
+| 1650-2026 | Mar 11 03:59 | 113 | Eastern US | 9 videos, 6 photos — CT, DC, DE, MA, MD, NJ, NY, OH, PA, RI, VA, WV |
+| **1674-2026** | **Mar ~12** | **235** | **Western Europe** | **Meteorite struck roof in Koblenz-Guls, Germany. Mag -15 to -20** |
+| 1708-2026 | Mar 13 00:51 | 57 | Southeast US | DE, GA, MD, NC, PA, TN, VA, WV |
+| 1726-2026 | Mar 13 21:34 | 36 | UK | England, Isle of Man, Scotland (1 video) |
+| **1828-2026** | **Mar 17 12:57** | **201** | **Ohio/Midwest** | **7-ton asteroid, 250t TNT, achondrite meteorite recovered** |
+
+### NEO Close Approaches
+
+| Object | Date | Distance | Size |
+|--------|------|----------|------|
+| 2026 CC3 | Mar 11 | 976,000 mi | ~33 ft |
+| **2026 EG1** | **Mar 12** | **197,466 mi (inside Moon orbit)** | **~40 ft (bus-sized)** |
+| 2026 FD2 | Mar 20 | ~664,000 mi | ~29 ft |
+| 2026 FE2 | Mar 20 | ~595,000 mi | ~43 ft |
+| 2026 FZ1 | Mar 20 | ~503,000 mi | ~92 ft (airplane-sized) |
+| 2026 FC2 | Mar 20 | ~1,800,000 mi | ~39 ft |
+| **2026 FS** | **Mar 21 (today)** | **~503,000 mi** | **TBD** |
+
+### Ohio Fireball — Precision Data Update (NASA ARES)
+
+- **Official name**: Windfall OH meteorite fall
+- **Strewn field center**: 40.936184N, 81.867005W
+- **Type**: Achondrite (rare — only 8% of meteorites)
+- **First fragment recovered**: 10 grams, Medina County
+- **Detection**: GOES satellite GLM, KCLE/TLVE/KPBZ weather radars
+- **NASA event ID**: 20260317-125642
+
+### European Fireball — March 8, 2026
+
+- **Time**: 17:55 UTC (18:55 CET)
+- **Entry**: ~70 km altitude, ~100,000 km/h, SW to NE trajectory
+- **Duration**: ~6 seconds
+- **Brightness**: Magnitude -15 to -20 (exceptional, daylight-class)
+- **Estimated diameter**: Few meters (ESA assessment)
+- **Visible from**: Belgium, France, Germany, Luxembourg, Netherlands
+- **Ground impact**: Meteorite struck roof in Koblenz-Guls, Germany
+- **AMS reports**: 235 (Event 1674-2026)
 
 ---
 
