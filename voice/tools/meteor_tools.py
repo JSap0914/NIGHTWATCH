@@ -76,6 +76,34 @@ METEOR_TOOLS: List[Tool] = [
         category=ToolCategory.METEOR,
         parameters=[]
     ),
+
+    # -------------------------------------------------------------------------
+    # NEO (NEAR-EARTH OBJECT) TOOLS
+    # -------------------------------------------------------------------------
+    Tool(
+        name="get_neo_approaches",
+        description="Get upcoming near-Earth object close approaches. Shows asteroids and "
+                    "comets passing near Earth with distance, size, and velocity information. "
+                    "Queries NASA SBDB Close-Approach Data API.",
+        category=ToolCategory.METEOR,
+        parameters=[
+            ToolParameter(
+                name="days",
+                type="integer",
+                description="Number of days to look ahead (default: 7, max: 60)",
+                required=False
+            )
+        ]
+    ),
+
+    Tool(
+        name="get_hourly_report",
+        description="Get the NIGHTWATCH hourly event report. Shows all tracked astronomical "
+                    "events mapped to Hopi circles from the home base, including fireballs, "
+                    "NEO approaches, meteor shower status, and space weather.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
 ]
 
 
@@ -130,6 +158,10 @@ class MeteorToolHandler:
             return await self._check_for_fireballs()
         elif tool_name == "get_active_watch_windows":
             return await self._get_active_watch_windows()
+        elif tool_name == "get_neo_approaches":
+            return await self._get_neo_approaches(arguments)
+        elif tool_name == "get_hourly_report":
+            return await self._get_hourly_report()
         else:
             return f"Unknown meteor tool: {tool_name}"
 
@@ -244,3 +276,46 @@ class MeteorToolHandler:
             return response
 
         return f"{len(windows)} active watch windows covering {windows[0].location_name} and other locations."
+
+    async def _get_neo_approaches(self, arguments: dict) -> str:
+        """Handle get_neo_approaches tool."""
+        days = arguments.get("days", 7)
+        days = min(max(1, int(days)), 60)
+
+        info = await self.service.get_neo_approaches(days=days)
+
+        # Parse for voice: summarize the key points
+        lines = info.split('\n')
+        if "No close approaches" in info:
+            return info
+
+        # Count approaches and highlight closest
+        approach_count = 0
+        closest_line = None
+        lunar_warning = False
+        for line in lines:
+            if line.strip().startswith("Total:"):
+                approach_count = int(line.split(":")[1].strip().split()[0])
+            if "CLOSER THAN THE MOON" in line:
+                lunar_warning = True
+            if line.strip() and not line.startswith(" ") and ":" not in line[:5]:
+                closest_line = line.strip()
+
+        response = f"{approach_count} near-Earth objects approaching in the next {days} days."
+        if lunar_warning:
+            response += " Warning: at least one approach is closer than the Moon."
+
+        return response
+
+    async def _get_hourly_report(self) -> str:
+        """Handle get_hourly_report tool."""
+        report = await self.service.get_hourly_report()
+
+        # Summarize for voice
+        lines = report.split('\n')
+        event_count = sum(1 for l in lines if l.strip().startswith(('fireball:', 'neo_approach:', 'space_weather:')))
+
+        if event_count == 0:
+            return "Hourly report: skies are quiet. No active events detected."
+        else:
+            return f"Hourly report generated with {event_count} events mapped to Hopi circles. Check the log for full details."

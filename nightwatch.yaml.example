@@ -215,15 +215,18 @@ alerts:
 # -----------------------------------------------------------------------------
 # Meteor Tracking Configuration
 # -----------------------------------------------------------------------------
-# Fireball and meteor shower monitoring with NASA CNEOS and AMS data.
+# Fireball, NEO close approach, and meteor shower monitoring.
+# Data from NASA CNEOS, NASA SBDB CAD, and American Meteor Society.
 
 meteor:
   enabled: true
 
   # Data source polling
-  poll_interval: 300.0              # Seconds between fireball checks
+  poll_interval: 300.0              # Seconds between checks
   cneos_enabled: true               # NASA CNEOS Fireball Database
   ams_enabled: true                 # American Meteor Society reports
+  neo_enabled: true                 # NASA SBDB Close-Approach Data (asteroids)
+  neo_dist_max_au: 0.05             # Max NEO distance in AU (~19.5 lunar distances)
 
   # Default watch location (uses site coords if not specified)
   # Uncomment to override site location for meteor watches:
@@ -233,6 +236,9 @@ meteor:
   # Alert thresholds
   min_magnitude: -4.0               # Minimum magnitude to alert (brighter = more negative)
   max_distance_km: 1000.0           # Maximum distance from watch location
+
+  # Hourly event log (Hopi circle mapping)
+  event_log_dir: "~/.nightwatch/event_logs"
 
   # State persistence
   state_file: "~/.nightwatch/meteor_state.json"
