@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .close_approach_client import CADClient, CloseApproach, ThreatLevel, generate_approach_prayer
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
@@ -41,6 +42,12 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    cad_enabled: bool = True  # Close Approach Data monitoring
+
+    # CAD settings
+    cad_poll_interval_seconds: float = 3600  # 1 hour
+    cad_lookahead_days: int = 7  # How far ahead to monitor
+    cad_dist_max_au: float = 0.05  # ~19.5 lunar distances
 
     # State persistence
     state_file: Optional[str] = None
@@ -85,6 +92,7 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._cad = CADClient() if self.config.cad_enabled else None
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -98,7 +106,10 @@ class MeteorTrackingService:
         # Monitoring state
         self._running = False
         self._monitor_task: Optional[asyncio.Task] = None
+        self._cad_monitor_task: Optional[asyncio.Task] = None
         self._known_fireballs: set = set()
+        self._known_approaches: List[CloseApproach] = []
+        self._last_cad_check: Optional[datetime] = None
 
         logger.info("Meteor tracking service initialized")
 
@@ -109,24 +120,30 @@ class MeteorTrackingService:
 
         self._running = True
         self._monitor_task = asyncio.create_task(self._monitor_loop())
+        if self._cad:
+            self._cad_monitor_task = asyncio.create_task(self._cad_monitor_loop())
         logger.info("Meteor tracking service started")
 
     async def stop(self):
         """Stop the meteor monitoring service."""
         self._running = False
-        if self._monitor_task:
-            self._monitor_task.cancel()
-            try:
-                await self._monitor_task
-            except asyncio.CancelledError:
-                pass
-            self._monitor_task = None
+        for task in (self._monitor_task, self._cad_monitor_task):
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        self._monitor_task = None
+        self._cad_monitor_task = None
 
         # Close clients
         if self._cneos:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._cad:
+            await self._cad.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -256,6 +273,52 @@ class MeteorTrackingService:
         )
 
     # =========================================================================
+    # CLOSE APPROACH MONITORING
+    # =========================================================================
+
+    async def _cad_monitor_loop(self):
+        """Monitor loop for close approach data."""
+        while self._running:
+            try:
+                await self._check_close_approaches()
+                await asyncio.sleep(self.config.cad_poll_interval_seconds)
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"CAD monitor loop error: {e}")
+                await asyncio.sleep(300)  # Back off on error
+
+    async def _check_close_approaches(self):
+        """Fetch and process close approach data."""
+        if not self._cad:
+            return
+
+        try:
+            approaches = await self._cad.fetch_close_approaches(
+                date_max=datetime.utcnow() + timedelta(days=self.config.cad_lookahead_days),
+                dist_max_au=self.config.cad_dist_max_au
+            )
+            self._known_approaches = approaches
+            self._last_cad_check = datetime.now()
+
+            # Log significant approaches
+            for approach in approaches:
+                if approach.threat_level in (ThreatLevel.WATCH, ThreatLevel.ALERT):
+                    logger.warning(
+                        f"NEO {approach.threat_level.value}: {approach.designation} "
+                        f"at {approach.distance_ld:.1f} LD, "
+                        f"{approach.relative_velocity_km_s:.1f} km/s"
+                    )
+                elif approach.threat_level == ThreatLevel.SIGNIFICANT:
+                    logger.info(
+                        f"NEO significant: {approach.designation} "
+                        f"at {approach.distance_ld:.1f} LD"
+                    )
+
+        except Exception as e:
+            logger.error(f"Close approach check failed: {e}")
+
+    # =========================================================================
     # PUBLIC API (for voice tools)
     # =========================================================================
 
@@ -367,6 +430,32 @@ class MeteorTrackingService:
         await self._check_for_fireballs()
 
         return f"Check complete. {len(self._known_fireballs)} fireballs tracked."
+
+    async def get_close_approaches(self, days: int = 7) -> str:
+        """
+        Get upcoming close approaches.
+
+        Args:
+            days: How many days ahead to look
+
+        Returns:
+            Lexicon-formatted close approach report
+        """
+        if not self._cad:
+            return "Close approach monitoring is disabled."
+
+        approaches = await self._cad.fetch_close_approaches(
+            date_max=datetime.utcnow() + timedelta(days=days),
+            dist_max_au=self.config.cad_dist_max_au
+        )
+        self._known_approaches = approaches
+        self._last_cad_check = datetime.now()
+
+        return generate_approach_prayer(approaches)
+
+    def get_cached_approaches(self) -> List[CloseApproach]:
+        """Get the last-fetched close approach data without making an API call."""
+        return self._known_approaches
 
     def get_active_windows(self) -> List[WatchWindow]:
         """Get currently active watch windows."""
