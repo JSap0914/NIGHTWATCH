@@ -14,7 +14,7 @@ from typing import Optional, List, Callable, Any
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
-from .hopi_circles import generate_hopi_circles, SearchPattern
+from .hopi_circles import generate_hopi_circles, generate_trajectory_biased_circles, SearchPattern
 from .watch_manager import WatchManager, WatchWindow, WatchIntensity
 from .lexicon_prayers import (
     generate_prayer_of_finding,
@@ -225,11 +225,19 @@ class MeteorTrackingService:
         if fireball.magnitude_estimate and fireball.magnitude_estimate < -8:
             if trajectory and trajectory.debris_field_center:
                 debris_lat, debris_lon = trajectory.debris_field_center
-                search_pattern = generate_hopi_circles(
-                    debris_lat, debris_lon,
-                    initial_radius_miles=10,
-                    max_radius_miles=50
-                )
+                if trajectory.travel_direction != "unknown":
+                    search_pattern = generate_trajectory_biased_circles(
+                        debris_lat, debris_lon,
+                        trajectory=trajectory,
+                        initial_radius_miles=10,
+                        max_radius_miles=50
+                    )
+                else:
+                    search_pattern = generate_hopi_circles(
+                        debris_lat, debris_lon,
+                        initial_radius_miles=10,
+                        max_radius_miles=50
+                    )
 
         # Build sky conditions string
         sky_conditions = f"{window.location_name.lower()}-sky"

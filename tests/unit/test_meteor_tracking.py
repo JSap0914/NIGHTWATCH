@@ -21,6 +21,7 @@ from services.meteor_tracking.trajectory import (
 )
 from services.meteor_tracking.hopi_circles import (
     generate_hopi_circles,
+    generate_trajectory_biased_circles,
     SearchPattern,
 )
 from services.meteor_tracking.watch_manager import (
@@ -188,6 +189,110 @@ class TestHopiCircles:
         assert "circles-search" in prayer_str
         assert "mi from" in prayer_str
         assert "38.9N" in prayer_str
+
+
+class TestTrajectoryBiasedCircles:
+    """Test trajectory-biased Hopi circles search pattern."""
+
+    def _make_trajectory(self, travel_direction="SE", entry_angle=30.0, velocity=25.0):
+        """Helper to create a TrajectoryResult for testing."""
+        return TrajectoryResult(
+            entry_direction="NW",
+            travel_direction=travel_direction,
+            entry_angle_deg=entry_angle,
+            velocity_km_s=velocity,
+            last_seen_lat=39.0,
+            last_seen_lon=-117.0,
+            debris_field_center=(38.9, -116.8),
+            debris_field_radius_km=6.25,
+        )
+
+    def test_circles_shift_downrange(self):
+        """Each successive circle center should shift in the travel direction."""
+        trajectory = self._make_trajectory(travel_direction="S")
+        pattern = generate_trajectory_biased_circles(
+            center_lat=38.9, center_lon=-116.8,
+            trajectory=trajectory,
+            num_circles=4,
+        )
+        # Travel direction is S, so latitude should decrease for each circle
+        lats = [c.center_lat for c in pattern.circles]
+        for i in range(1, len(lats)):
+            assert lats[i] < lats[i - 1], (
+                f"Circle {i} should be further south than circle {i-1}"
+            )
+        # Longitude should stay the same (pure south travel)
+        lons = [c.center_lon for c in pattern.circles]
+        for lon in lons:
+            assert abs(lon - (-116.8)) < 0.001
+
+    def test_first_circle_centered_on_origin(self):
+        """The innermost circle (index 0) should remain at the original center."""
+        trajectory = self._make_trajectory(travel_direction="NE")
+        pattern = generate_trajectory_biased_circles(
+            center_lat=38.9, center_lon=-116.8,
+            trajectory=trajectory,
+        )
+        first = pattern.circles[0]
+        assert abs(first.center_lat - 38.9) < 1e-9
+        assert abs(first.center_lon - (-116.8)) < 1e-9
+
+    def test_unknown_direction_falls_back_to_symmetric(self):
+        """When travel_direction is 'unknown', should produce symmetric circles."""
+        trajectory = self._make_trajectory(travel_direction="unknown")
+        pattern = generate_trajectory_biased_circles(
+            center_lat=38.9, center_lon=-116.8,
+            trajectory=trajectory,
+            num_circles=4,
+        )
+        # All circles should share the same center
+        for circle in pattern.circles:
+            assert abs(circle.center_lat - 38.9) < 1e-9
+            assert abs(circle.center_lon - (-116.8)) < 1e-9
+
+    def test_steeper_angle_less_shift(self):
+        """A steeper entry angle (closer to 90) should produce less downrange shift."""
+        shallow = self._make_trajectory(entry_angle=20.0)
+        steep = self._make_trajectory(entry_angle=80.0)
+
+        pattern_shallow = generate_trajectory_biased_circles(
+            center_lat=38.9, center_lon=-116.8,
+            trajectory=shallow, num_circles=4,
+        )
+        pattern_steep = generate_trajectory_biased_circles(
+            center_lat=38.9, center_lon=-116.8,
+            trajectory=steep, num_circles=4,
+        )
+
+        last_shallow = pattern_shallow.circles[-1]
+        last_steep = pattern_steep.circles[-1]
+
+        shift_shallow = abs(last_shallow.center_lat - 38.9) + abs(last_shallow.center_lon - (-116.8))
+        shift_steep = abs(last_steep.center_lat - 38.9) + abs(last_steep.center_lon - (-116.8))
+
+        assert shift_shallow > shift_steep, "Shallow entry should scatter further downrange"
+
+    def test_higher_velocity_more_shift(self):
+        """Higher velocity should produce more downrange shift."""
+        slow = self._make_trajectory(velocity=10.0)
+        fast = self._make_trajectory(velocity=40.0)
+
+        pattern_slow = generate_trajectory_biased_circles(
+            center_lat=38.9, center_lon=-116.8,
+            trajectory=slow, num_circles=4,
+        )
+        pattern_fast = generate_trajectory_biased_circles(
+            center_lat=38.9, center_lon=-116.8,
+            trajectory=fast, num_circles=4,
+        )
+
+        last_slow = pattern_slow.circles[-1]
+        last_fast = pattern_fast.circles[-1]
+
+        shift_slow = abs(last_slow.center_lat - 38.9) + abs(last_slow.center_lon - (-116.8))
+        shift_fast = abs(last_fast.center_lat - 38.9) + abs(last_fast.center_lon - (-116.8))
+
+        assert shift_fast > shift_slow, "Higher velocity should scatter further downrange"
 
 
 class TestWatchRequestParser:

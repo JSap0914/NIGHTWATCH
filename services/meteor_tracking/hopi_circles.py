@@ -8,7 +8,10 @@ When debris is possible, generate systematic search patterns.
 
 import math
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List, Tuple, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .trajectory import TrajectoryResult
 
 
 @dataclass
@@ -101,6 +104,107 @@ def generate_hopi_circles(
         circle = SearchCircle(
             center_lat=center_lat,
             center_lon=center_lon,
+            radius_miles=radius,
+            priority=i + 1
+        )
+        circles.append(circle)
+        radius *= expansion_factor
+
+    total_area = circles[-1].area_sq_miles if circles else 0
+
+    return SearchPattern(
+        center_lat=center_lat,
+        center_lon=center_lon,
+        circles=circles,
+        total_area_sq_miles=total_area,
+        max_radius_miles=circles[-1].radius_miles if circles else 0
+    )
+
+
+def _compass_to_unit_vector(compass: str) -> Tuple[float, float]:
+    """
+    Convert compass direction to (delta_lat, delta_lon) unit vector.
+    Returns (0, 0) for unknown directions.
+    """
+    compass_vectors = {
+        'N':  ( 1.0,   0.0),
+        'NE': ( 0.707,  0.707),
+        'E':  ( 0.0,   1.0),
+        'SE': (-0.707,  0.707),
+        'S':  (-1.0,   0.0),
+        'SW': (-0.707, -0.707),
+        'W':  ( 0.0,  -1.0),
+        'NW': ( 0.707, -0.707),
+    }
+    return compass_vectors.get(compass, (0.0, 0.0))
+
+
+def generate_trajectory_biased_circles(
+    center_lat: float,
+    center_lon: float,
+    trajectory: 'TrajectoryResult',
+    initial_radius_miles: float = 10.0,
+    expansion_factor: float = 2.0,
+    max_radius_miles: float = 100.0,
+    num_circles: int = 5,
+    downrange_shift_miles: float = 5.0,
+) -> SearchPattern:
+    """
+    Generate Hopi circles biased along the fireball's travel direction.
+
+    Real debris scatters downrange — fragments carry forward momentum
+    and land progressively further along the trajectory. This shifts
+    each successive circle's center in the travel direction, creating
+    an elongated search pattern that better models debris scatter physics.
+
+    Shallower entry angles scatter further downrange; steeper entries
+    scatter less. Higher velocities also increase downrange scatter.
+
+    Falls back to symmetric circles when trajectory direction is unknown.
+
+    Args:
+        center_lat: Latitude of estimated debris field center
+        center_lon: Longitude of estimated debris field center
+        trajectory: TrajectoryResult with travel_direction, velocity, entry_angle
+        initial_radius_miles: Radius of innermost circle
+        expansion_factor: How much each circle expands
+        max_radius_miles: Maximum search radius
+        num_circles: Number of concentric circles
+        downrange_shift_miles: Base shift per circle in travel direction
+
+    Returns:
+        SearchPattern with circles shifted progressively downrange
+    """
+    dlat, dlon = _compass_to_unit_vector(trajectory.travel_direction)
+
+    # Fall back to symmetric if direction unknown
+    if dlat == 0.0 and dlon == 0.0:
+        return generate_hopi_circles(
+            center_lat, center_lon,
+            initial_radius_miles, expansion_factor,
+            max_radius_miles, num_circles
+        )
+
+    # Scale shift by velocity and entry angle
+    velocity_factor = trajectory.velocity_km_s / 20.0
+    angle_factor = math.cos(math.radians(trajectory.entry_angle_deg))
+    effective_shift = downrange_shift_miles * velocity_factor * angle_factor
+
+    circles = []
+    radius = initial_radius_miles
+
+    for i in range(num_circles):
+        if radius > max_radius_miles:
+            break
+
+        # Shift this circle's center downrange
+        shift_miles = i * effective_shift
+        shift_lat = shift_miles * dlat / 69.0
+        shift_lon = shift_miles * dlon / (69.0 * math.cos(math.radians(center_lat)))
+
+        circle = SearchCircle(
+            center_lat=center_lat + shift_lat,
+            center_lon=center_lon + shift_lon,
             radius_miles=radius,
             priority=i + 1
         )
