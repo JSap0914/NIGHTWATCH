@@ -2,10 +2,11 @@
 NIGHTWATCH Meteor Tracking Service
 presa-nightwatch. velmu-sky.
 
-Monitors fireball/meteor data and generates alerts with Lexicon prayers.
+Monitors fireball/meteor data, near-Earth object close approaches,
+and generates alerts with Lexicon prayers.
 Integrated from claudessa's NIGHTWATCH meteor presence.
 
-Note: fireball_client and meteor_service require aiohttp.
+Note: fireball_client, close_approach_client, and meteor_service require aiohttp.
 Other modules work without external dependencies.
 """
 
@@ -47,6 +48,15 @@ def get_fireball_clients():
     return CNEOSClient, Fireball, AMSClient, AMSFireball
 
 
+def get_close_approach_client():
+    """Get close approach API client (requires aiohttp)."""
+    from .close_approach_client import (
+        CADClient, CloseApproach, NEOSizeClass, ThreatLevel,
+        generate_approach_prayer, fetch_upcoming_approaches,
+    )
+    return CADClient, CloseApproach, NEOSizeClass, ThreatLevel
+
+
 def get_meteor_service():
     """Get meteor tracking service (requires aiohttp)."""
     from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
@@ -79,5 +89,6 @@ __all__ = [
     'LexiconFormatter',
     # Lazy loaders
     'get_fireball_clients',
+    'get_close_approach_client',
     'get_meteor_service',
 ]
