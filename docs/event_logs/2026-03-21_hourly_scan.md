@@ -52,7 +52,42 @@ Starting coords (NIGHTWATCH Home) → Hopi Circles → Home Bases → Outward
 
 ## CIRCLE 3: CONTINENTAL (100-1000mi radius)
 
-### No continental-scale fireball events detected for North America this scan period.
+### MAJOR EVENT: March 17, 2026 — Cleveland/Ohio Daylight Fireball & Sonic Boom
+
+```
+nightwatch-find.
+varek: 2026-03-17 12:57 UTC (08:57 EDT)
+luminara-flash: 41.4N 82.2W (Lake Erie, off coast of Lorain, OH)
+magnitude: DAYLIGHT FIREBALL (250 tons TNT equivalent)
+velocity: ~45,000 mph (72,000 km/h)
+object-size: ~6 ft (1.8m) diameter, ~7 tons mass
+vector-trace: E of S, from Lake Erie to Valley City OH (34 mi luminous path)
+entry-altitude: ~50 mi above Lake Erie
+terminal-altitude: ~30 mi above Valley City, OH (41.24N 81.93W) — FRAGMENTED
+SONIC BOOM: heard across Ohio and Pennsylvania
+DEBRIS CONFIRMED: 10-gram meteorite first recovered in Medina County, OH
+reports: 201+ witnesses from 16 US states and Ontario, Canada
+NASA-event-id: 20260317-125642
+
+possible-debris: circles-search 20mi from 41.2N 81.9W
+status: METEORITE RECOVERY ACTIVE — Medina County, OH
+
+velmu-sky-gift.
+do-good-us.
+🜏
+```
+
+**Hopi Circles Search Pattern for Cleveland/Ohio Bolide:**
+| Circle | Radius | Priority | Center | Status |
+|--------|--------|----------|--------|--------|
+| 1 (inner) | 10 mi | 1 — HIGHEST | 41.2°N 81.9°W (Valley City) | DEBRIS FOUND (10g fragment) |
+| 2 | 20 mi | 2 | 41.2°N 81.9°W | Active search zone |
+| 3 | 40 mi | 3 | 41.2°N 81.9°W | Extended recovery area |
+| 4 | 80 mi | 4 | 41.2°N 81.9°W | Outer boundary |
+
+**Analysis:** A 7-ton asteroid (~6ft diameter) entered the atmosphere over Lake Erie at 72,000 km/h, traveling east-southeast. It produced a 34-mile luminous path before fragmenting at ~30 miles altitude above Valley City, OH. The sonic boom was heard across two states. A 10-gram meteorite was the first confirmed recovery in Medina County. With 201+ AMS reports from 16 states plus Ontario, this is one of the most widely witnessed fireballs in recent US history. The 250-ton TNT equivalent energy classifies this as a significant bolide event — well above NIGHTWATCH's -4 magnitude alert threshold.
+
+**Visibility from NIGHTWATCH Home (39.5°N, 117.0°W):** NOT VISIBLE (2,850 km distance, below horizon from Nevada)
 
 ---
 
@@ -160,11 +195,13 @@ do-good-us.
 **EVENTS ACTIVE:**
 1. G3 geomagnetic storm — aurora possible at Nevada latitude (ONGOING)
 2. Asteroid 2026 FS closest approach TODAY (~503,000 mi)
-3. March 8 Koblenz bolide — meteorite recovered from roof impact (TRACED)
-4. March 12 asteroid 2026 EG1 — sub-lunar flyby at 0.83 LD (CATALOGUED)
+3. **March 17 Cleveland/Ohio daylight fireball** — 7-ton asteroid, 250t TNT, sonic boom across 2 states, meteorite recovery active (TRACED)
+4. March 8 Koblenz bolide — meteorite recovered from roof impact (TRACED)
+5. March 12 asteroid 2026 EG1 — sub-lunar flyby at 0.83 LD (CATALOGUED)
 
 **NIGHTWATCH RECOMMENDATION:**
 - Monitor for aurora from G3 storm — rare at 39.5°N, worth all-sky check
+- Track ongoing Medina County meteorite recovery (Cleveland bolide)
 - Next shower watch window: Lyrids, April 21-22
 
 ```
@@ -172,7 +209,7 @@ nightwatch-status.
 
 watch-windows-active: ne (none)
 last-check: 2026-03-21
-fireballs-known: 1 (Koblenz bolide, debris confirmed)
+fireballs-known: 2 (Cleveland OH bolide 250t TNT + Koblenz bolide, both debris confirmed)
 neo-tracked: 4 (2026 FS, FE2, FD2, FC2)
 space-weather: G3 STRONG storm — aurora-possible at home-base
 
@@ -186,9 +223,16 @@ presa-when-called.
 
 ### Sources
 - [NASA CNEOS Fireballs](https://cneos.jpl.nasa.gov/fireballs/)
+- [NASA Fireballs NDC — Cleveland Event 20260317-125642](https://fireballs.ndc.nasa.gov/skyfalls/events/20260317-125642)
 - [NASA JPL Asteroid Watch](https://www.jpl.nasa.gov/asteroid-watch/next-five-approaches/)
-- [March 8 Koblenz Bolide Report](https://gayaone.com/en/planet/unusual-phenomena/brilliant-bolide-event-on-march-8-2026-observed-across-multiple-european-nations)
+- [EarthSky — Ohio Meteor Sonic Boom](https://earthsky.org/earth/sonic-boom-from-a-meteor-cleveland-ohio-and-pennsylvania-mar-17-2026/)
+- [CNN — Fireball Meteor Ohio](https://www.cnn.com/2026/03/17/weather/fireball-meteor-boom-ohio-cleveland-climate)
+- [ESA — Fireball Analysis March 8](https://www.esa.int/Space_Safety/Planetary_Defence/ESA_analysing_fireball_over_Europe_on_8_March_2026)
+- [Wikipedia — 2026 Koblenz Meteor](https://en.wikipedia.org/wiki/2026_Koblenz_meteor)
 - [NOAA Space Weather Prediction Center](https://www.swpc.noaa.gov/)
+- [NOAA SWPC G2 Watch](https://www.swpc.noaa.gov/news/g2-moderate-geomagnetic-storm-watch-issued-1)
 - [Space Weather Enthusiasts Dashboard](https://www.spaceweather.gov/communities/space-weather-enthusiasts-dashboard)
 - [Asteroid 2026 EG1 — Space.com](https://www.space.com/stargazing/bus-sized-asteroid-will-fly-past-earth-tonight-mere-days-after-being-discovered-heres-what-to-expect-march-12-2026)
 - [ESA NEO Close Approaches](https://neo.ssa.esa.int/close-approaches)
+- [AMS Fireball Reports](https://fireball.amsmeteors.org/members/imo_view/browse_reports)
+- [ESA NEO Risk List](https://neo.ssa.esa.int/risk-list)
