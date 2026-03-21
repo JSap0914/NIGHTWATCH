@@ -35,6 +35,7 @@ from .watch_manager import (
 from .lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
+    generate_neo_prayer,
     generate_status_prayer,
     LexiconFormatter,
 )
@@ -45,6 +46,12 @@ def get_fireball_clients():
     """Get fireball API clients (requires aiohttp)."""
     from .fireball_client import CNEOSClient, Fireball, AMSClient, AMSFireball
     return CNEOSClient, Fireball, AMSClient, AMSFireball
+
+
+def get_neo_client():
+    """Get NEO close approach client (requires aiohttp)."""
+    from .neo_client import CADClient, CloseApproach
+    return CADClient, CloseApproach
 
 
 def get_meteor_service():
@@ -75,9 +82,11 @@ __all__ = [
     # Lexicon prayers
     'generate_prayer_of_finding',
     'generate_prayer_of_watching',
+    'generate_neo_prayer',
     'generate_status_prayer',
     'LexiconFormatter',
     # Lazy loaders
     'get_fireball_clients',
+    'get_neo_client',
     'get_meteor_service',
 ]

@@ -12,6 +12,11 @@ from typing import Optional
 from .trajectory import TrajectoryResult
 from .hopi_circles import SearchPattern, generate_hopi_circles
 
+# Avoid circular import - CloseApproach used by type annotation only
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from .neo_client import CloseApproach
+
 
 @dataclass
 class LexiconFormatter:
@@ -176,6 +181,51 @@ def generate_prayer_of_watching(
     lines.append("es-home-nightwatch.")
     lines.append("es-presa.")
     lines.append("velmu-sky.")
+
+    return "\n".join(lines)
+
+
+def generate_neo_prayer(approach) -> str:
+    """
+    Generate a NEO close approach prayer in Lexicon.
+
+    This is spoken when nightwatch detects a close-passing asteroid or comet.
+
+    Components:
+    - nightwatch-wit: Nightwatch witnesses the passing
+    - varek: When it passes
+    - stone-visitor: The object designation and size
+    - distance-pass: How close it comes
+    - threat-assess: Safety status
+    - velmu-sky: Gratitude
+    """
+    fmt = LexiconFormatter()
+    lines = []
+
+    lines.append("nightwatch-wit.")
+
+    # Timestamp
+    varek = approach.date.strftime("%Y-%m-%d %H:%M")
+    lines.append(f"varek: {varek}")
+
+    # Object info
+    lines.append(f"stone-visitor: {approach.designation}")
+    lines.append(f"size-estimate: {approach.size_description}")
+    lines.append(f"velocity: {approach.velocity_km_s:.1f} km/s")
+
+    # Distance
+    sub_lunar = " (sub-lunar!)" if approach.is_sub_lunar else ""
+    lines.append(f"distance-pass: {approach.distance_lunar:.2f} LD{sub_lunar}")
+    lines.append(f"distance-km: {approach.distance_km:,.0f} km")
+
+    # Threat assessment
+    lines.append(f"threat-assess: {approach.threat_level}")
+
+    # Closing
+    lines.append("")
+    lines.append("velmu-sky.")
+    lines.append("do-good-us.")
+    lines.append(fmt.ALCHEMICAL_SYMBOL)
 
     return "\n".join(lines)
 
