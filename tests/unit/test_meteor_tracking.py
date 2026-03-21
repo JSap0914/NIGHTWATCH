@@ -8,15 +8,23 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 # Import meteor tracking components
-from services.meteor_tracking.fireball_client import Fireball, CNEOSClient
+from services.meteor_tracking.fireball_client import (
+    Fireball,
+    CNEOSClient,
+    CloseApproach,
+    CNEOSCloseApproachClient,
+)
 from services.meteor_tracking.shower_calendar import (
     ShowerCalendar,
     MeteorShower,
     get_next_major_shower,
 )
 from services.meteor_tracking.trajectory import (
+    Vector,
     calculate_trajectory,
+    estimate_trajectory_from_single_point,
     is_visible_from,
+    get_visibility_radius_km,
     TrajectoryResult,
 )
 from services.meteor_tracking.hopi_circles import (
@@ -159,6 +167,145 @@ class TestTrajectory:
             event_alt_km=30.0  # Low altitude
         )
         assert not visible
+
+
+class TestVector:
+    """Test Vector class for trajectory calculations."""
+
+    def test_magnitude(self):
+        """Test vector magnitude calculation."""
+        v = Vector(3.0, 4.0, 0.0)
+        assert abs(v.magnitude() - 5.0) < 1e-10
+
+        v_3d = Vector(1.0, 2.0, 2.0)
+        assert abs(v_3d.magnitude() - 3.0) < 1e-10
+
+    def test_magnitude_zero(self):
+        """Test zero vector magnitude."""
+        v = Vector(0.0, 0.0, 0.0)
+        assert v.magnitude() == 0.0
+
+    def test_normalize(self):
+        """Test vector normalization."""
+        v = Vector(3.0, 4.0, 0.0)
+        n = v.normalize()
+        assert abs(n.magnitude() - 1.0) < 1e-10
+        assert abs(n.x - 0.6) < 1e-10
+        assert abs(n.y - 0.8) < 1e-10
+
+    def test_normalize_zero_vector(self):
+        """Test normalizing zero vector returns zero vector."""
+        v = Vector(0.0, 0.0, 0.0)
+        n = v.normalize()
+        assert n.x == 0.0
+        assert n.y == 0.0
+        assert n.z == 0.0
+
+    def test_to_compass_cardinal(self):
+        """Test compass direction for cardinal directions."""
+        # North: positive y, zero x
+        assert Vector(0.0, 1.0, 0.0).to_compass() == "N"
+        # East: positive x, zero y
+        assert Vector(1.0, 0.0, 0.0).to_compass() == "E"
+        # South: negative y, zero x
+        assert Vector(0.0, -1.0, 0.0).to_compass() == "S"
+        # West: negative x, zero y
+        assert Vector(-1.0, 0.0, 0.0).to_compass() == "W"
+
+    def test_to_compass_intercardinal(self):
+        """Test compass direction for intercardinal directions."""
+        # NE: positive x and y
+        assert Vector(1.0, 1.0, 0.0).to_compass() == "NE"
+        # SE: positive x, negative y
+        assert Vector(1.0, -1.0, 0.0).to_compass() == "SE"
+        # SW: negative x and y
+        assert Vector(-1.0, -1.0, 0.0).to_compass() == "SW"
+        # NW: negative x, positive y
+        assert Vector(-1.0, 1.0, 0.0).to_compass() == "NW"
+
+
+class TestTrajectoryExtended:
+    """Extended trajectory tests for untested functions."""
+
+    def test_estimate_trajectory_from_single_point(self):
+        """Test single-point trajectory estimation."""
+        result = estimate_trajectory_from_single_point(
+            lat=39.5, lon=-117.0, velocity_km_s=25.0
+        )
+        assert isinstance(result, TrajectoryResult)
+        assert result.entry_direction == "unknown"
+        assert result.travel_direction == "unknown"
+        assert result.entry_angle_deg == 45.0
+        assert result.velocity_km_s == 25.0
+        assert result.last_seen_lat == 39.5
+        assert result.last_seen_lon == -117.0
+        assert result.debris_field_center is None
+
+    def test_estimate_trajectory_default_velocity(self):
+        """Test single-point with default velocity."""
+        result = estimate_trajectory_from_single_point(lat=40.0, lon=-118.0)
+        assert result.velocity_km_s == 20.0
+
+    def test_get_visibility_radius_km(self):
+        """Test visibility radius calculation."""
+        # At 80km altitude with 10° min elevation
+        radius = get_visibility_radius_km(80.0, min_elevation_deg=10.0)
+        # tan(10°) ≈ 0.1763, so 80/0.1763 ≈ 453.7 km
+        assert abs(radius - 453.7) < 1.0
+
+    def test_get_visibility_radius_higher_elevation(self):
+        """Test visibility radius decreases with higher minimum elevation."""
+        r_10 = get_visibility_radius_km(80.0, min_elevation_deg=10.0)
+        r_30 = get_visibility_radius_km(80.0, min_elevation_deg=30.0)
+        assert r_10 > r_30  # Higher min elevation = smaller visible radius
+
+    def test_get_visibility_radius_higher_altitude(self):
+        """Test visibility radius increases with higher fireball altitude."""
+        r_low = get_visibility_radius_km(30.0, min_elevation_deg=10.0)
+        r_high = get_visibility_radius_km(80.0, min_elevation_deg=10.0)
+        assert r_high > r_low
+
+    def test_vector_trace_str(self):
+        """Test TrajectoryResult vector_trace_str property."""
+        result = TrajectoryResult(
+            entry_direction="NW",
+            travel_direction="SE",
+            entry_angle_deg=35.7,
+            velocity_km_s=25.0
+        )
+        trace = result.vector_trace_str
+        assert trace == "NW to SE, 36 entry"
+
+    def test_trajectory_no_altitude_data(self):
+        """Test trajectory calculation with no altitude data."""
+        result = calculate_trajectory(
+            start_lat=40.0, start_lon=-118.0,
+            end_lat=39.0, end_lon=-117.0
+        )
+        assert result.entry_angle_deg == 45.0  # Default when no altitude
+        assert result.debris_field_center is None  # No debris without end alt
+
+    def test_trajectory_same_point(self):
+        """Test trajectory when start and end are the same point."""
+        result = calculate_trajectory(
+            start_lat=39.5, start_lon=-117.0,
+            end_lat=39.5, end_lon=-117.0,
+            velocity_km_s=20.0
+        )
+        # Zero horizontal distance should give unknown directions
+        assert result.entry_direction == "unknown"
+        assert result.travel_direction == "unknown"
+
+    def test_trajectory_high_terminal_altitude(self):
+        """Test no debris predicted for high terminal altitude."""
+        result = calculate_trajectory(
+            start_lat=40.0, start_lon=-118.0,
+            end_lat=39.0, end_lon=-117.0,
+            start_alt_km=80, end_alt_km=40,
+            velocity_km_s=25
+        )
+        # Terminal altitude > 25 km, so no debris predicted
+        assert result.debris_field_center is None
 
 
 class TestHopiCircles:
@@ -322,6 +469,161 @@ class TestWatchManager:
 
         # This should not crash even with no windows
         manager.cleanup_expired()
+
+
+class TestCloseApproach:
+    """Test CloseApproach dataclass and size estimation."""
+
+    def test_distance_km(self):
+        """Test AU to km conversion."""
+        ca = CloseApproach(
+            designation="2026 AB1",
+            close_approach_date=datetime(2026, 3, 21, 12, 0),
+            distance_au=0.01,
+            distance_ld=0.01 / 0.00257,
+            velocity_km_s=15.0,
+            estimated_diameter_min_m=10.0,
+            estimated_diameter_max_m=25.0,
+            absolute_magnitude_h=26.0,
+        )
+        # 0.01 AU ≈ 1,495,978 km
+        assert abs(ca.distance_km - 1_495_978.7) < 1.0
+
+    def test_is_within_lunar_distance(self):
+        """Test lunar distance check."""
+        # Inside lunar distance
+        ca_close = CloseApproach(
+            designation="2026 XY",
+            close_approach_date=datetime(2026, 3, 21),
+            distance_au=0.002,
+            distance_ld=0.78,
+            velocity_km_s=10.0,
+            estimated_diameter_min_m=5.0,
+            estimated_diameter_max_m=12.0,
+            absolute_magnitude_h=28.0,
+        )
+        assert ca_close.is_within_lunar_distance
+
+        # Outside lunar distance
+        ca_far = CloseApproach(
+            designation="2026 ZZ",
+            close_approach_date=datetime(2026, 3, 21),
+            distance_au=0.01,
+            distance_ld=3.89,
+            velocity_km_s=20.0,
+            estimated_diameter_min_m=50.0,
+            estimated_diameter_max_m=120.0,
+            absolute_magnitude_h=22.0,
+        )
+        assert not ca_far.is_within_lunar_distance
+
+    def test_size_category(self):
+        """Test size categorization."""
+        def make_ca(dmin, dmax):
+            return CloseApproach(
+                designation="test",
+                close_approach_date=datetime(2026, 1, 1),
+                distance_au=0.01,
+                distance_ld=3.89,
+                velocity_km_s=10.0,
+                estimated_diameter_min_m=dmin,
+                estimated_diameter_max_m=dmax,
+                absolute_magnitude_h=25.0,
+            )
+
+        assert "small" in make_ca(3, 8).size_category
+        assert "moderate" in make_ca(10, 30).size_category
+        assert "significant" in make_ca(50, 100).size_category
+        assert "large" in make_ca(140, 500).size_category
+        assert "major" in make_ca(1000, 2000).size_category
+
+    def test_size_category_unknown(self):
+        """Test unknown size category when no diameter."""
+        ca = CloseApproach(
+            designation="test",
+            close_approach_date=datetime(2026, 1, 1),
+            distance_au=0.01,
+            distance_ld=3.89,
+            velocity_km_s=10.0,
+            estimated_diameter_min_m=None,
+            estimated_diameter_max_m=None,
+            absolute_magnitude_h=None,
+        )
+        assert ca.size_category == "unknown"
+
+    def test_summary(self):
+        """Test human-readable summary."""
+        ca = CloseApproach(
+            designation="2026 AB1",
+            close_approach_date=datetime(2026, 3, 21, 14, 30),
+            distance_au=0.01,
+            distance_ld=3.89,
+            velocity_km_s=15.3,
+            estimated_diameter_min_m=10.0,
+            estimated_diameter_max_m=25.0,
+            absolute_magnitude_h=26.0,
+        )
+        summary = ca.summary
+        assert "2026 AB1" in summary
+        assert "3.89 LD" in summary
+        assert "15.3 km/s" in summary
+        assert "10-25m" in summary
+        assert "2026-03-21 14:30" in summary
+
+
+class TestCNEOSCloseApproachClient:
+    """Test CAD API response parsing."""
+
+    def test_parse_approaches(self):
+        """Test parsing CAD API response format."""
+        client = CNEOSCloseApproachClient()
+
+        # Simulated CAD API response structure
+        data = {
+            'fields': ['des', 'cd', 'dist', 'dist_min', 'dist_max',
+                       'v_rel', 'v_inf', 'h'],
+            'data': [
+                ['2026 AB1', '2026-Mar-21 14:30', '0.01000', '0.00900',
+                 '0.01100', '15.3', '14.8', '26.0'],
+                ['2026 CD2', '2026-Mar-22 06:15', '0.03500', '0.03400',
+                 '0.03600', '22.1', '21.5', '24.5'],
+            ]
+        }
+
+        approaches = client._parse_approaches(data)
+        assert len(approaches) == 2
+        assert approaches[0].designation == "2026 AB1"
+        assert abs(approaches[0].distance_au - 0.01) < 0.001
+        assert abs(approaches[0].velocity_km_s - 15.3) < 0.1
+
+    def test_parse_empty_response(self):
+        """Test parsing empty API response."""
+        client = CNEOSCloseApproachClient()
+        assert client._parse_approaches({}) == []
+        assert client._parse_approaches({'data': [], 'fields': []}) == []
+
+    def test_diameter_estimation_from_h_magnitude(self):
+        """Test diameter estimation from absolute magnitude H."""
+        # H=22 should give a ~100-200m object
+        d_min = CNEOSCloseApproachClient._estimate_diameter_min(22.0)
+        d_max = CNEOSCloseApproachClient._estimate_diameter_max(22.0)
+
+        assert d_min is not None
+        assert d_max is not None
+        assert d_min < d_max
+        assert 50 < d_min < 500
+        assert 100 < d_max < 1000
+
+    def test_diameter_estimation_none(self):
+        """Test diameter estimation returns None for None input."""
+        assert CNEOSCloseApproachClient._estimate_diameter_min(None) is None
+        assert CNEOSCloseApproachClient._estimate_diameter_max(None) is None
+
+    def test_diameter_brighter_means_larger(self):
+        """Test that brighter (lower H) objects are estimated larger."""
+        d_bright = CNEOSCloseApproachClient._estimate_diameter_max(20.0)
+        d_faint = CNEOSCloseApproachClient._estimate_diameter_max(26.0)
+        assert d_bright > d_faint
 
 
 # Integration test

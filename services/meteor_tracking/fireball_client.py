@@ -335,11 +335,260 @@ class AMSClient:
             return None
 
 
+@dataclass
+class CloseApproach:
+    """A near-Earth object close approach event from NASA CNEOS CAD API."""
+    designation: str
+    close_approach_date: datetime
+    distance_au: float
+    distance_ld: float  # Lunar distances
+    velocity_km_s: float
+    estimated_diameter_min_m: Optional[float]
+    estimated_diameter_max_m: Optional[float]
+    absolute_magnitude_h: Optional[float]
+
+    @property
+    def distance_km(self) -> float:
+        """Distance in kilometers."""
+        return self.distance_au * 149_597_870.7
+
+    @property
+    def is_within_lunar_distance(self) -> bool:
+        """Check if object passes closer than the Moon."""
+        return self.distance_ld < 1.0
+
+    @property
+    def size_category(self) -> str:
+        """Categorize object size for alert level."""
+        if self.estimated_diameter_max_m is None:
+            return "unknown"
+        d = self.estimated_diameter_max_m
+        if d < 10:
+            return "small (< 10m)"
+        elif d < 50:
+            return "moderate (10-50m)"
+        elif d < 140:
+            return "significant (50-140m)"
+        elif d < 1000:
+            return "large (140m-1km)"
+        else:
+            return "major (> 1km)"
+
+    @property
+    def summary(self) -> str:
+        """Human-readable summary of the close approach."""
+        size = ""
+        if self.estimated_diameter_min_m and self.estimated_diameter_max_m:
+            size = f", est. {self.estimated_diameter_min_m:.0f}-{self.estimated_diameter_max_m:.0f}m"
+        return (
+            f"{self.designation}: {self.distance_ld:.2f} LD "
+            f"({self.distance_km:.0f} km) at {self.velocity_km_s:.1f} km/s"
+            f"{size} on {self.close_approach_date.strftime('%Y-%m-%d %H:%M')}"
+        )
+
+
+class CNEOSCloseApproachClient:
+    """
+    Async client for NASA CNEOS Close Approach Data (CAD) API.
+
+    API Documentation: https://ssd-api.jpl.nasa.gov/doc/cad.html
+
+    Tracks asteroids and comets that pass near Earth.
+    Used by NIGHTWATCH for hourly/daily NEO monitoring.
+    """
+
+    BASE_URL = "https://ssd-api.jpl.nasa.gov/cad.api"
+
+    def __init__(self, session: Optional[aiohttp.ClientSession] = None):
+        self._session = session
+        self._owns_session = session is None
+
+    async def _get_session(self) -> aiohttp.ClientSession:
+        if self._session is None:
+            self._session = aiohttp.ClientSession(
+                headers={'User-Agent': 'NIGHTWATCH/1.0 (observatory-neo-tracking)'}
+            )
+        return self._session
+
+    async def close(self):
+        if self._owns_session and self._session:
+            await self._session.close()
+            self._session = None
+
+    async def fetch_close_approaches(
+        self,
+        date_min: Optional[datetime] = None,
+        date_max: Optional[datetime] = None,
+        dist_max_au: float = 0.05,
+        sort: str = "dist",
+        limit: int = 50
+    ) -> List[CloseApproach]:
+        """
+        Fetch near-Earth object close approaches from CNEOS CAD API.
+
+        Args:
+            date_min: Start of date range (default: today)
+            date_max: End of date range (default: 7 days from now)
+            dist_max_au: Maximum distance in AU (default: 0.05 AU ≈ 19.5 LD)
+            sort: Sort field ('dist', 'date', 'dist-min')
+            limit: Maximum number of results
+
+        Returns:
+            List of CloseApproach objects
+        """
+        if date_min is None:
+            date_min = datetime.utcnow()
+        if date_max is None:
+            date_max = datetime.utcnow() + timedelta(days=7)
+
+        params = {
+            'date-min': date_min.strftime('%Y-%m-%d'),
+            'date-max': date_max.strftime('%Y-%m-%d'),
+            'dist-max': str(dist_max_au),
+            'sort': sort,
+            'limit': limit,
+        }
+
+        try:
+            session = await self._get_session()
+            async with session.get(self.BASE_URL, params=params, timeout=30) as response:
+                response.raise_for_status()
+                data = await response.json()
+                return self._parse_approaches(data)
+
+        except aiohttp.ClientError as e:
+            logger.error(f"CNEOS CAD API error: {e}")
+            return []
+
+    async def fetch_today(self, dist_max_au: float = 0.05) -> List[CloseApproach]:
+        """Convenience: fetch today's close approaches."""
+        now = datetime.utcnow()
+        return await self.fetch_close_approaches(
+            date_min=now,
+            date_max=now + timedelta(days=1),
+            dist_max_au=dist_max_au
+        )
+
+    async def fetch_within_lunar_distance(
+        self,
+        days_ahead: int = 7
+    ) -> List[CloseApproach]:
+        """Fetch objects that pass closer than the Moon."""
+        now = datetime.utcnow()
+        approaches = await self.fetch_close_approaches(
+            date_min=now,
+            date_max=now + timedelta(days=days_ahead),
+            dist_max_au=0.00257  # ~1 LD in AU
+        )
+        return [a for a in approaches if a.is_within_lunar_distance]
+
+    def _parse_approaches(self, data: dict) -> List[CloseApproach]:
+        """Parse CAD API response into CloseApproach objects."""
+        approaches = []
+
+        if 'data' not in data or 'fields' not in data:
+            return approaches
+
+        fields = data['fields']
+        field_map = {field: idx for idx, field in enumerate(fields)}
+
+        for row in data['data']:
+            try:
+                approach = CloseApproach(
+                    designation=str(row[field_map.get('des', 0)]),
+                    close_approach_date=self._parse_datetime(
+                        row[field_map.get('cd', 1)]
+                    ),
+                    distance_au=float(row[field_map.get('dist', 4)]),
+                    distance_ld=float(row[field_map.get('dist', 4)]) / 0.00257,
+                    velocity_km_s=float(row[field_map.get('v_rel', 7)])
+                        if 'v_rel' in field_map else 0.0,
+                    estimated_diameter_min_m=self._estimate_diameter_min(
+                        self._parse_float(row[field_map.get('h', -1)])
+                        if 'h' in field_map else None
+                    ),
+                    estimated_diameter_max_m=self._estimate_diameter_max(
+                        self._parse_float(row[field_map.get('h', -1)])
+                        if 'h' in field_map else None
+                    ),
+                    absolute_magnitude_h=self._parse_float(
+                        row[field_map.get('h', -1)]
+                    ) if 'h' in field_map else None,
+                )
+                approaches.append(approach)
+            except (IndexError, KeyError, ValueError) as e:
+                logger.debug(f"Parse error for CAD row: {e}")
+                continue
+
+        return approaches
+
+    def _parse_datetime(self, date_str: str) -> datetime:
+        """Parse CAD API datetime format."""
+        formats = [
+            '%Y-%b-%d %H:%M',
+            '%Y-%m-%d %H:%M:%S',
+            '%Y-%m-%d %H:%M',
+            '%Y-%m-%d',
+        ]
+        for fmt in formats:
+            try:
+                return datetime.strptime(date_str.strip(), fmt)
+            except ValueError:
+                continue
+        return datetime.utcnow()
+
+    def _parse_float(self, value) -> Optional[float]:
+        if value is None or value == '':
+            return None
+        try:
+            return float(value)
+        except (ValueError, TypeError):
+            return None
+
+    @staticmethod
+    def _estimate_diameter_min(h_mag: Optional[float]) -> Optional[float]:
+        """
+        Estimate minimum diameter in meters from absolute magnitude H.
+        Uses albedo range 0.05-0.25 (typical for asteroids).
+        D(km) = 1329 / sqrt(albedo) * 10^(-H/5), then convert to meters.
+        """
+        if h_mag is None:
+            return None
+        # High albedo (0.25) gives minimum diameter
+        d_km = 1329.0 / math.sqrt(0.25) * 10 ** (-h_mag / 5.0)
+        return d_km * 1000.0  # Convert km to meters
+
+    @staticmethod
+    def _estimate_diameter_max(h_mag: Optional[float]) -> Optional[float]:
+        """Estimate maximum diameter in meters from absolute magnitude H."""
+        if h_mag is None:
+            return None
+        # Low albedo (0.05) gives maximum diameter
+        d_km = 1329.0 / math.sqrt(0.05) * 10 ** (-h_mag / 5.0)
+        return d_km * 1000.0  # Convert km to meters
+
+
 async def fetch_recent_fireballs(days: int = 7) -> List[Fireball]:
     """Convenience function to fetch recent fireballs from CNEOS."""
     client = CNEOSClient()
     try:
         start_date = datetime.utcnow() - timedelta(days=days)
         return await client.fetch_fireballs(start_date=start_date)
+    finally:
+        await client.close()
+
+
+async def fetch_close_approaches(
+    days_ahead: int = 7,
+    dist_max_au: float = 0.05
+) -> List[CloseApproach]:
+    """Convenience function to fetch upcoming close approaches."""
+    client = CNEOSCloseApproachClient()
+    try:
+        return await client.fetch_close_approaches(
+            date_min=datetime.utcnow(),
+            date_max=datetime.utcnow() + timedelta(days=days_ahead),
+            dist_max_au=dist_max_au
+        )
     finally:
         await client.close()

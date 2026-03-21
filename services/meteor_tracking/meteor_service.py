@@ -11,7 +11,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
-from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .fireball_client import (
+    CNEOSClient,
+    AMSClient,
+    Fireball,
+    AMSFireball,
+    CNEOSCloseApproachClient,
+    CloseApproach,
+)
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
@@ -41,6 +48,8 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    neo_tracking_enabled: bool = True
+    neo_dist_max_au: float = 0.05  # Track NEOs within 0.05 AU (~19.5 LD)
 
     # State persistence
     state_file: Optional[str] = None
@@ -85,6 +94,7 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._neo = CNEOSCloseApproachClient() if self.config.neo_tracking_enabled else None
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -99,6 +109,7 @@ class MeteorTrackingService:
         self._running = False
         self._monitor_task: Optional[asyncio.Task] = None
         self._known_fireballs: set = set()
+        self._known_approaches: List[CloseApproach] = []
 
         logger.info("Meteor tracking service initialized")
 
@@ -127,6 +138,8 @@ class MeteorTrackingService:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._neo:
+            await self._neo.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -290,6 +303,42 @@ class MeteorTrackingService:
         )
 
         return f"Watch window created: {window.id}\n\n{prayer}"
+
+    async def get_close_approaches(self, days_ahead: int = 7) -> str:
+        """
+        Get upcoming NEO close approaches.
+
+        Args:
+            days_ahead: How many days to look ahead
+
+        Returns:
+            Formatted close approach report
+        """
+        if not self._neo:
+            return "NEO tracking is not enabled."
+
+        approaches = await self._neo.fetch_close_approaches(
+            date_min=datetime.utcnow(),
+            date_max=datetime.utcnow() + timedelta(days=days_ahead),
+            dist_max_au=self.config.neo_dist_max_au
+        )
+
+        self._known_approaches = approaches
+
+        if not approaches:
+            return f"No close approaches within {self.config.neo_dist_max_au} AU in the next {days_ahead} days."
+
+        lines = [f"NEO Close Approaches — next {days_ahead} days:"]
+        lines.append("")
+
+        for ca in approaches[:10]:
+            lines.append(f"  {ca.summary}")
+            lines.append(f"    Size: {ca.size_category}")
+            if ca.is_within_lunar_distance:
+                lines.append(f"    ⚠ WITHIN LUNAR DISTANCE")
+            lines.append("")
+
+        return "\n".join(lines)
 
     async def get_status(self) -> str:
         """
