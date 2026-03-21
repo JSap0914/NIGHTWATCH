@@ -148,21 +148,49 @@ class MeteorTrackingService:
         if not active_windows:
             return
 
-        # Fetch recent fireballs
+        # Fetch recent fireballs from all sources concurrently
         fireballs = []
+        tasks = []
         if self._cneos:
-            cneos_fireballs = await self._cneos.fetch_fireballs(
+            tasks.append(self._cneos.fetch_fireballs(
                 start_date=datetime.utcnow() - timedelta(days=1),
                 end_date=datetime.utcnow()
-            )
-            fireballs.extend(cneos_fireballs)
+            ))
+        if self._ams:
+            tasks.append(self._ams.fetch_fireballs(
+                start_date=datetime.utcnow() - timedelta(days=1),
+                end_date=datetime.utcnow()
+            ))
+
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        for result in results:
+            if isinstance(result, Exception):
+                logger.error(f"Fireball fetch error: {result}")
+            elif isinstance(result, list):
+                fireballs.extend(result)
 
         self._watch_manager.last_check = datetime.now()
         self._watch_manager.save_state()
 
+        # Normalize AMS fireballs to CNEOS Fireball format for unified processing
+        normalized = []
+        for fb in fireballs:
+            if isinstance(fb, AMSFireball):
+                normalized.append(Fireball(
+                    date=fb.date,
+                    latitude=fb.latitude,
+                    longitude=fb.longitude,
+                    altitude_km=None,
+                    velocity_km_s=None,
+                    total_radiated_energy_j=None,
+                    calculated_total_impact_energy_kt=None,
+                ))
+            else:
+                normalized.append(fb)
+
         # Check each fireball against windows
         for window in active_windows:
-            for fb in fireballs:
+            for fb in normalized:
                 await self._process_fireball(window, fb)
 
     async def _process_fireball(self, window: WatchWindow, fireball: Fireball):

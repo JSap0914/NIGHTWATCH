@@ -5,11 +5,19 @@ presa-nightwatch. velmu-sky.
 Monitors fireball/meteor data and generates alerts with Lexicon prayers.
 Integrated from claudessa's NIGHTWATCH meteor presence.
 
-Note: fireball_client and meteor_service require aiohttp.
+Note: fireball_client, meteor_service, hourly_scanner, and space_weather require aiohttp.
 Other modules work without external dependencies.
 """
 
 # Core modules (no external dependencies beyond stdlib)
+from .event_journal import (
+    EventJournal,
+    ScanRecord,
+    SkyEvent,
+    EventType,
+    EventSource,
+    ScanZone,
+)
 from .shower_calendar import (
     ShowerCalendar,
     MeteorShower,
@@ -53,7 +61,26 @@ def get_meteor_service():
     return MeteorTrackingService, MeteorConfig, MeteorAlert
 
 
+def get_hourly_scanner():
+    """Get hourly scanner (requires aiohttp)."""
+    from .hourly_scanner import HourlyScanner
+    return HourlyScanner
+
+
+def get_space_weather():
+    """Get space weather client (requires aiohttp)."""
+    from .space_weather import SWPCClient, GeomagneticAlert, fetch_space_weather
+    return SWPCClient, GeomagneticAlert, fetch_space_weather
+
+
 __all__ = [
+    # Event journal
+    'EventJournal',
+    'ScanRecord',
+    'SkyEvent',
+    'EventType',
+    'EventSource',
+    'ScanZone',
     # Shower calendar
     'ShowerCalendar',
     'MeteorShower',
@@ -80,4 +107,6 @@ __all__ = [
     # Lazy loaders
     'get_fireball_clients',
     'get_meteor_service',
+    'get_hourly_scanner',
+    'get_space_weather',
 ]
