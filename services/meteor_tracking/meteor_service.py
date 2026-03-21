@@ -12,10 +12,12 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .neo_client import NEOClient, CloseApproach
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
 from .watch_manager import WatchManager, WatchWindow, WatchIntensity
+from .scan_log import ScanLog, ScanResult
 from .lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
@@ -41,9 +43,15 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    neo_enabled: bool = True
+
+    # NEO settings
+    neo_dist_max_au: float = 0.05  # ~7.5M km
+    neo_days_ahead: int = 7
 
     # State persistence
     state_file: Optional[str] = None
+    scan_log_file: Optional[str] = None
 
 
 @dataclass
@@ -85,6 +93,15 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._neo = NEOClient() if self.config.neo_enabled else None
+
+        # Initialize scan log
+        self._scan_log = ScanLog(
+            log_file=self.config.scan_log_file,
+            home_lat=self.config.default_latitude,
+            home_lon=self.config.default_longitude,
+            home_name=self.config.default_location_name,
+        )
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -127,6 +144,8 @@ class MeteorTrackingService:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._neo:
+            await self._neo.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -134,7 +153,10 @@ class MeteorTrackingService:
         """Main monitoring loop."""
         while self._running:
             try:
-                await self._check_for_fireballs()
+                scan = self._scan_log.create_scan()
+                await self._check_for_fireballs(scan)
+                await self._check_neo_approaches(scan)
+                self._scan_log.save_scan(scan)
                 await asyncio.sleep(self.config.poll_interval_seconds)
             except asyncio.CancelledError:
                 break
@@ -142,7 +164,37 @@ class MeteorTrackingService:
                 logger.error(f"Monitor loop error: {e}")
                 await asyncio.sleep(60)  # Back off on error
 
-    async def _check_for_fireballs(self):
+    async def _check_neo_approaches(self, scan: Optional[ScanResult] = None):
+        """Check for upcoming NEO close approaches."""
+        if not self._neo:
+            return []
+
+        try:
+            approaches = await self._neo.fetch_close_approaches(
+                dist_max_au=self.config.neo_dist_max_au,
+                date_max=datetime.utcnow() + timedelta(days=self.config.neo_days_ahead),
+            )
+
+            for approach in approaches:
+                if scan:
+                    self._scan_log.add_event(
+                        scan,
+                        event_type="neo_approach",
+                        source="neo_cad",
+                        timestamp=approach.close_approach_date.isoformat(),
+                        size_description=approach.size_description,
+                        velocity_km_s=approach.velocity_km_s,
+                        summary=approach.approach_summary,
+                    )
+
+            logger.info(f"NEO check: {len(approaches)} close approaches found")
+            return approaches
+
+        except Exception as e:
+            logger.error(f"NEO check error: {e}")
+            return []
+
+    async def _check_for_fireballs(self, scan: Optional[ScanResult] = None):
         """Check for new fireballs in active watch windows."""
         active_windows = self._watch_manager.get_active_windows()
         if not active_windows:
@@ -355,18 +407,72 @@ class MeteorTrackingService:
 
     async def check_now(self) -> str:
         """
-        Manually trigger a fireball check.
+        Manually trigger a fireball and NEO check.
 
         Returns:
             Results of check
         """
+        scan = self._scan_log.create_scan()
+
         active = self._watch_manager.get_active_windows()
+        if active:
+            await self._check_for_fireballs(scan)
+
+        approaches = await self._check_neo_approaches(scan)
+        self._scan_log.save_scan(scan)
+
+        parts = [f"Check complete. {len(self._known_fireballs)} fireballs tracked."]
+        if approaches:
+            parts.append(f"{len(approaches)} NEO close approaches this week.")
         if not active:
-            return "No active watch windows. Add one with 'watch for meteors tonight'."
+            parts.append("No active watch windows for fireball monitoring.")
 
-        await self._check_for_fireballs()
+        return " ".join(parts)
 
-        return f"Check complete. {len(self._known_fireballs)} fireballs tracked."
+    async def get_neo_approaches(self, days: int = 7) -> str:
+        """
+        Get upcoming NEO close approaches.
+
+        Args:
+            days: Number of days to look ahead
+
+        Returns:
+            Formatted approach report
+        """
+        if not self._neo:
+            return "NEO tracking not enabled."
+
+        approaches = await self._neo.fetch_close_approaches(
+            date_max=datetime.utcnow() + timedelta(days=days),
+        )
+
+        if not approaches:
+            return f"No close approaches within 0.05 AU in the next {days} days."
+
+        lines = [f"NEO close approaches (next {days} days):"]
+        for a in approaches[:10]:
+            moon_str = " (CLOSER THAN MOON)" if a.is_closer_than_moon else ""
+            lines.append(f"  {a.approach_summary}{moon_str}")
+
+        return "\n".join(lines)
+
+    async def get_scan_history(self, limit: int = 5) -> str:
+        """
+        Get recent scan history in Lexicon format.
+
+        Returns:
+            Formatted scan history
+        """
+        scans = self._scan_log.load_scans(limit=limit)
+        if not scans:
+            return "ne-scans-yet. nightwatch awaits first cycle."
+
+        lines = []
+        for scan in scans[-limit:]:
+            lines.append(self._scan_log.format_scan_prayer(scan))
+            lines.append("---")
+
+        return "\n".join(lines)
 
     def get_active_windows(self) -> List[WatchWindow]:
         """Get currently active watch windows."""

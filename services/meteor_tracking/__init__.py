@@ -38,6 +38,12 @@ from .lexicon_prayers import (
     generate_status_prayer,
     LexiconFormatter,
 )
+from .scan_log import (
+    ScanLog,
+    ScanResult,
+    ScannedEvent,
+    classify_hopi_ring,
+)
 
 
 # Lazy imports for aiohttp-dependent modules
@@ -45,6 +51,12 @@ def get_fireball_clients():
     """Get fireball API clients (requires aiohttp)."""
     from .fireball_client import CNEOSClient, Fireball, AMSClient, AMSFireball
     return CNEOSClient, Fireball, AMSClient, AMSFireball
+
+
+def get_neo_client():
+    """Get NEO close approach client (requires aiohttp)."""
+    from .neo_client import NEOClient, CloseApproach
+    return NEOClient, CloseApproach
 
 
 def get_meteor_service():
@@ -77,7 +89,13 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
+    # Scan log
+    'ScanLog',
+    'ScanResult',
+    'ScannedEvent',
+    'classify_hopi_ring',
     # Lazy loaders
     'get_fireball_clients',
+    'get_neo_client',
     'get_meteor_service',
 ]
