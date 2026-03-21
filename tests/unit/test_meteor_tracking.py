@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 # Import meteor tracking components
-from services.meteor_tracking.fireball_client import Fireball, CNEOSClient
+from services.meteor_tracking.fireball_client import Fireball, CNEOSClient, CloseApproach, CADClient
 from services.meteor_tracking.shower_calendar import (
     ShowerCalendar,
     MeteorShower,
@@ -21,7 +21,16 @@ from services.meteor_tracking.trajectory import (
 )
 from services.meteor_tracking.hopi_circles import (
     generate_hopi_circles,
+    haversine_miles,
     SearchPattern,
+)
+from services.meteor_tracking.event_log import (
+    EventLogWriter,
+    HourlyScan,
+    ScanEvent,
+    classify_event_circle,
+    create_scan_event_from_fireball,
+    SCAN_CIRCLE_RADII,
 )
 from services.meteor_tracking.watch_manager import (
     WatchManager,
@@ -393,6 +402,363 @@ class TestMeteorTrackingIntegration:
         assert "nightwatch-find." in prayer
         assert "velmu-sky-gift." in prayer
         assert "do-good-us." in prayer
+
+
+class TestCNEOSLatLonParsing:
+    """Test CNEOS lat-dir/lon-dir sign handling."""
+
+    def test_parse_southern_hemisphere(self):
+        """Verify S latitude gets negative sign."""
+        client = CNEOSClient()
+        data = {
+            'fields': ['date', 'lat', 'lat-dir', 'lon', 'lon-dir', 'alt', 'energy', 'impact-e'],
+            'data': [
+                ['2026-03-17 12:57:00', '8.0', 'S', '52.5', 'W', None, '2.3', '0.082'],
+            ]
+        }
+        fireballs = client._parse_fireballs(data)
+        assert len(fireballs) == 1
+        assert fireballs[0].latitude == -8.0
+        assert fireballs[0].longitude == -52.5
+
+    def test_parse_northern_eastern(self):
+        """Verify N/E coordinates stay positive."""
+        client = CNEOSClient()
+        data = {
+            'fields': ['date', 'lat', 'lat-dir', 'lon', 'lon-dir', 'energy', 'impact-e'],
+            'data': [
+                ['2026-03-17 12:57:00', '41.4', 'N', '82.2', 'E', '5.0', '0.25'],
+            ]
+        }
+        fireballs = client._parse_fireballs(data)
+        assert len(fireballs) == 1
+        assert fireballs[0].latitude == 41.4
+        assert fireballs[0].longitude == 82.2
+
+    def test_parse_western_longitude(self):
+        """Verify W longitude gets negative sign (Ohio fireball case)."""
+        client = CNEOSClient()
+        data = {
+            'fields': ['date', 'lat', 'lat-dir', 'lon', 'lon-dir', 'energy', 'impact-e'],
+            'data': [
+                ['2026-03-17 12:57:00', '41.4', 'N', '82.2', 'W', '250.0', '0.25'],
+            ]
+        }
+        fireballs = client._parse_fireballs(data)
+        assert len(fireballs) == 1
+        assert fireballs[0].latitude == 41.4
+        assert fireballs[0].longitude == -82.2
+
+    def test_parse_null_location(self):
+        """Verify null lat/lon handled gracefully."""
+        client = CNEOSClient()
+        data = {
+            'fields': ['date', 'lat', 'lat-dir', 'lon', 'lon-dir', 'energy', 'impact-e'],
+            'data': [
+                ['2026-03-17 12:57:00', None, None, None, None, '2.3', '0.082'],
+            ]
+        }
+        fireballs = client._parse_fireballs(data)
+        assert len(fireballs) == 1
+        assert fireballs[0].latitude is None
+        assert fireballs[0].longitude is None
+
+    def test_parse_multiple_fireballs_mixed_hemispheres(self):
+        """Parse multiple fireballs across different hemispheres."""
+        client = CNEOSClient()
+        data = {
+            'fields': ['date', 'lat', 'lat-dir', 'lon', 'lon-dir', 'energy', 'impact-e'],
+            'data': [
+                ['2026-03-01 10:00:00', '35.0', 'N', '117.0', 'W', '1.0', '0.01'],
+                ['2026-03-02 12:00:00', '33.5', 'S', '151.2', 'E', '2.0', '0.02'],
+                ['2026-03-03 14:00:00', '55.4', 'S', '18.8', 'W', '3.0', '0.1'],
+            ]
+        }
+        fireballs = client._parse_fireballs(data)
+        assert len(fireballs) == 3
+        # Nevada area
+        assert fireballs[0].latitude == 35.0
+        assert fireballs[0].longitude == -117.0
+        # Sydney area
+        assert fireballs[1].latitude == -33.5
+        assert fireballs[1].longitude == 151.2
+        # South Atlantic
+        assert fireballs[2].latitude == -55.4
+        assert fireballs[2].longitude == -18.8
+
+
+class TestCloseApproach:
+    """Test CloseApproach dataclass."""
+
+    def test_distance_properties(self):
+        """Test distance conversion properties."""
+        approach = CloseApproach(
+            designation="2026 FS",
+            close_approach_date=datetime(2026, 3, 21, 14, 0),
+            distance_au=0.005,
+            distance_km=0.005 * 149597870.7,
+            velocity_km_s=10.0,
+            absolute_magnitude=25.0,
+            estimated_diameter_m=30.0,
+        )
+        assert approach.distance_lunar == pytest.approx(0.005 * 149597870.7 / 384400.0, rel=0.01)
+        assert approach.distance_miles == pytest.approx(approach.distance_km * 0.621371, rel=0.01)
+
+    def test_inside_moon_orbit(self):
+        """Test Moon orbit proximity check."""
+        # Close approach inside Moon orbit
+        close = CloseApproach(
+            designation="2026 EG1",
+            close_approach_date=datetime(2026, 3, 12, 3, 27),
+            distance_au=0.002,
+            distance_km=0.002 * 149597870.7,  # ~299,196 km < 384,400
+            velocity_km_s=9.6,
+            absolute_magnitude=27.0,
+            estimated_diameter_m=12.0,
+        )
+        assert close.is_inside_moon_orbit
+
+        # Far approach
+        far = CloseApproach(
+            designation="2026 CC3",
+            close_approach_date=datetime(2026, 3, 11, 5, 0),
+            distance_au=0.01,
+            distance_km=0.01 * 149597870.7,  # ~1.5M km > 384,400
+            velocity_km_s=5.0,
+            absolute_magnitude=26.0,
+            estimated_diameter_m=20.0,
+        )
+        assert not far.is_inside_moon_orbit
+
+    def test_size_descriptions(self):
+        """Test human-readable size descriptions."""
+        cases = [
+            (5.0, "car-sized"),
+            (15.0, "bus-sized"),
+            (40.0, "house-sized"),
+            (100.0, "building-sized"),
+            (200.0, "potentially hazardous"),
+            (2000.0, "extinction-class"),
+        ]
+        for diameter, expected_phrase in cases:
+            approach = CloseApproach(
+                designation="test",
+                close_approach_date=datetime.now(),
+                distance_au=0.01,
+                distance_km=1000000,
+                velocity_km_s=10,
+                absolute_magnitude=25,
+                estimated_diameter_m=diameter,
+            )
+            assert expected_phrase in approach.size_description
+
+
+class TestCADClient:
+    """Test CAD API client parsing."""
+
+    def test_parse_approaches(self):
+        """Test parsing CAD API response."""
+        client = CADClient()
+        data = {
+            'fields': ['des', 'cd', 'dist', 'v_rel', 'h'],
+            'data': [
+                ['2026 FS', '2026-Mar-21 14:00', '0.00337', '9.5', '25.2'],
+                ['2026 EG1', '2026-Mar-12 03:27', '0.00132', '9.6', '27.1'],
+            ]
+        }
+        approaches = client._parse_approaches(data)
+        assert len(approaches) == 2
+        assert approaches[0].designation == '2026 FS'
+        assert approaches[0].distance_au == pytest.approx(0.00337, rel=0.01)
+        assert approaches[1].designation == '2026 EG1'
+        assert approaches[1].velocity_km_s == pytest.approx(9.6, rel=0.01)
+
+    def test_estimate_diameter(self):
+        """Test asteroid diameter estimation from absolute magnitude."""
+        # H=25 should give roughly 20-40m for typical albedo
+        d = CADClient._estimate_diameter(25.0, albedo=0.14)
+        assert 20 < d < 50
+
+        # Brighter (lower H) = larger
+        d_bright = CADClient._estimate_diameter(20.0, albedo=0.14)
+        d_dim = CADClient._estimate_diameter(30.0, albedo=0.14)
+        assert d_bright > d_dim
+
+    def test_parse_empty_response(self):
+        """Test parsing empty CAD response."""
+        client = CADClient()
+        assert client._parse_approaches({}) == []
+        assert client._parse_approaches({'data': [], 'fields': []}) == []
+
+
+class TestClassifyEventCircle:
+    """Test Hopi circle classification."""
+
+    def test_home_base_event(self):
+        """Event at home base should be circle 0."""
+        idx, dist = classify_event_circle(38.9, -117.4, 38.9, -117.4)
+        assert idx == 0
+        assert dist < 1
+
+    def test_circle_1_event(self):
+        """Event 50 miles away should be in circle 1 (100mi radius)."""
+        # ~50 miles north of home
+        idx, dist = classify_event_circle(39.6, -117.4, 38.9, -117.4)
+        assert idx == 1
+        assert 40 < dist < 60
+
+    def test_distant_event(self):
+        """Event 1800 miles away should be in circle 5 or beyond."""
+        # Ohio (1800mi from Nevada)
+        idx, dist = classify_event_circle(41.4, -82.2, 38.9, -117.4)
+        assert dist > 1500
+        # Should be in circle 5 (2000mi) or beyond
+        assert idx in [5, -1]
+
+    def test_beyond_all_circles(self):
+        """Event very far away should be -1."""
+        # Tokyo
+        idx, dist = classify_event_circle(35.6, 139.7, 38.9, -117.4)
+        assert idx == -1
+        assert dist > 5000
+
+
+class TestEventLogWriter:
+    """Test the event log writer."""
+
+    def test_build_scan_empty(self):
+        """Build scan with no events."""
+        writer = EventLogWriter(log_dir="/tmp/nightwatch_test_logs")
+        scan = writer.build_scan(fireballs=[], close_approaches=[])
+        assert isinstance(scan, HourlyScan)
+        assert len(scan.events) == 0
+        assert scan.home_lat == 38.9
+
+    def test_build_scan_with_fireballs(self):
+        """Build scan with fireball events."""
+        writer = EventLogWriter(log_dir="/tmp/nightwatch_test_logs")
+        fireballs = [
+            Fireball(
+                date=datetime(2026, 3, 17, 12, 57),
+                latitude=41.4,
+                longitude=-82.2,
+                altitude_km=80.0,
+                velocity_km_s=17.9,
+                total_radiated_energy_j=1e14,
+                calculated_total_impact_energy_kt=0.25,
+            ),
+            Fireball(
+                date=datetime(2026, 3, 2, 1, 19),
+                latitude=32.5,
+                longitude=-91.5,
+                altitude_km=77.0,
+                velocity_km_s=13.4,
+                total_radiated_energy_j=1e11,
+                calculated_total_impact_energy_kt=0.01,
+            ),
+        ]
+        scan = writer.build_scan(fireballs=fireballs, close_approaches=[])
+        assert len(scan.events) == 2
+        # Events should be classified into circles
+        for event in scan.events:
+            assert event.circle_index is not None
+            assert event.distance_from_home_mi > 0
+            assert event.prayer is not None
+
+    def test_build_scan_with_approaches(self):
+        """Build scan with NEO close approaches."""
+        writer = EventLogWriter(log_dir="/tmp/nightwatch_test_logs")
+        approaches = [
+            CloseApproach(
+                designation="2026 FS",
+                close_approach_date=datetime(2026, 3, 21, 14, 0),
+                distance_au=0.005,
+                distance_km=747989,
+                velocity_km_s=9.5,
+                absolute_magnitude=25.0,
+                estimated_diameter_m=30.0,
+            ),
+        ]
+        scan = writer.build_scan(fireballs=[], close_approaches=approaches)
+        assert len(scan.neo_approaches) == 1
+
+    def test_write_scan_creates_file(self, tmp_path):
+        """Test that write_scan creates a markdown file."""
+        writer = EventLogWriter(log_dir=str(tmp_path))
+        scan = writer.build_scan(
+            fireballs=[
+                Fireball(
+                    date=datetime(2026, 3, 17, 12, 57),
+                    latitude=41.4,
+                    longitude=-82.2,
+                    altitude_km=80.0,
+                    velocity_km_s=17.9,
+                    total_radiated_energy_j=1e14,
+                    calculated_total_impact_energy_kt=0.25,
+                ),
+            ],
+            close_approaches=[
+                CloseApproach(
+                    designation="2026 FS",
+                    close_approach_date=datetime(2026, 3, 21, 14, 0),
+                    distance_au=0.005,
+                    distance_km=747989,
+                    velocity_km_s=9.5,
+                    absolute_magnitude=25.0,
+                    estimated_diameter_m=30.0,
+                ),
+            ],
+            next_shower_name="Lyrids",
+            next_shower_date="2026-04-21",
+            scan_time=datetime(2026, 3, 21, 14, 0),
+        )
+
+        filepath = writer.write_scan(scan)
+        assert filepath.exists()
+        content = filepath.read_text()
+
+        # Verify key sections
+        assert "NIGHTWATCH Hourly Event Scan" in content
+        assert "nightwatch-scan." in content
+        assert "CIRCLE 0" in content
+        assert "CIRCLE 1" in content
+        assert "NEW DAYS" in content
+        assert "nightwatch-status." in content
+        assert "2026 FS" in content
+        assert "Lyrids" in content
+        assert "nightwatch-find." in content
+
+    def test_scan_event_from_fireball_null_coords(self):
+        """Fireball with null coords should return None."""
+        fb = Fireball(
+            date=datetime.now(),
+            latitude=None,
+            longitude=None,
+            altitude_km=None,
+            velocity_km_s=None,
+            total_radiated_energy_j=1e10,
+            calculated_total_impact_energy_kt=0.01,
+        )
+        event = create_scan_event_from_fireball(fb, 38.9, -117.4)
+        assert event is None
+
+    def test_events_by_circle_grouping(self):
+        """Test that events_by_circle groups correctly."""
+        scan = HourlyScan(
+            scan_time=datetime.now(),
+            home_lat=38.9,
+            home_lon=-117.4,
+            home_name="Test",
+            search_pattern=generate_hopi_circles(38.9, -117.4),
+        )
+        scan.events = [
+            ScanEvent("fireball", datetime.now(), 39.0, -117.0, 1, 50, "test1"),
+            ScanEvent("fireball", datetime.now(), 41.0, -82.0, 5, 1800, "test2"),
+            ScanEvent("fireball", datetime.now(), 39.5, -117.5, 1, 80, "test3"),
+        ]
+        grouped = scan.events_by_circle
+        assert len(grouped[1]) == 2  # Two events in circle 1
+        assert len(grouped[5]) == 1  # One event in circle 5
 
 
 if __name__ == "__main__":

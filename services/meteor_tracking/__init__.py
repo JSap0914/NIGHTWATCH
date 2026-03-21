@@ -40,11 +40,24 @@ from .lexicon_prayers import (
 )
 
 
+# Event log (no external dependencies beyond stdlib)
+from .event_log import (
+    EventLogWriter,
+    HourlyScan,
+    ScanEvent,
+    classify_event_circle,
+    create_scan_event_from_fireball,
+)
+
+
 # Lazy imports for aiohttp-dependent modules
 def get_fireball_clients():
     """Get fireball API clients (requires aiohttp)."""
-    from .fireball_client import CNEOSClient, Fireball, AMSClient, AMSFireball
-    return CNEOSClient, Fireball, AMSClient, AMSFireball
+    from .fireball_client import (
+        CNEOSClient, Fireball, AMSClient, AMSFireball,
+        CADClient, CloseApproach,
+    )
+    return CNEOSClient, Fireball, AMSClient, AMSFireball, CADClient, CloseApproach
 
 
 def get_meteor_service():
@@ -77,6 +90,12 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
+    # Event log
+    'EventLogWriter',
+    'HourlyScan',
+    'ScanEvent',
+    'classify_event_circle',
+    'create_scan_event_from_fireball',
     # Lazy loaders
     'get_fireball_clients',
     'get_meteor_service',
