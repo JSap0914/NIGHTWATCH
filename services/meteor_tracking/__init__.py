@@ -40,6 +40,17 @@ from .lexicon_prayers import (
 )
 
 
+# Event journal (no external dependencies)
+from .event_journal import (
+    EventJournal,
+    JournalEntry,
+    NavigationState,
+    SourceResult,
+    WaypointMark,
+    ScanSource,
+)
+
+
 # Lazy imports for aiohttp-dependent modules
 def get_fireball_clients():
     """Get fireball API clients (requires aiohttp)."""
@@ -51,6 +62,12 @@ def get_meteor_service():
     """Get meteor tracking service (requires aiohttp)."""
     from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
     return MeteorTrackingService, MeteorConfig, MeteorAlert
+
+
+def get_hourly_scanner():
+    """Get hourly event scanner (requires aiohttp for live queries)."""
+    from .hourly_scanner import HourlyEventScanner, ScanConfig
+    return HourlyEventScanner, ScanConfig
 
 
 __all__ = [
@@ -77,7 +94,15 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
+    # Event journal
+    'EventJournal',
+    'JournalEntry',
+    'NavigationState',
+    'SourceResult',
+    'WaypointMark',
+    'ScanSource',
     # Lazy loaders
     'get_fireball_clients',
     'get_meteor_service',
+    'get_hourly_scanner',
 ]
