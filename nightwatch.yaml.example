@@ -237,6 +237,20 @@ meteor:
   # State persistence
   state_file: "~/.nightwatch/meteor_state.json"
 
+  # NEO close approach tracking
+  neo_enabled: true                   # NASA JPL Close Approach Database
+  neo_dist_max_au: 0.05               # Maximum tracking distance (AU)
+  neo_scan_days: 7                    # Days ahead to scan for approaches
+
+  # Space weather awareness (NOAA SWPC)
+  space_weather_enabled: true         # Geomagnetic storm monitoring
+  aurora_alert: true                  # Alert when aurora visible at site
+  tracking_interference_alert: true   # Alert when storms may affect tracking
+
+  # Hourly scan settings
+  hourly_scan_enabled: true           # Automated hourly sky scan
+  scan_radii_miles: [10, 20, 40, 80, 160]  # Hopi circle radii for sweep
+
 # -----------------------------------------------------------------------------
 # Power Configuration
 # -----------------------------------------------------------------------------

@@ -76,6 +76,65 @@ METEOR_TOOLS: List[Tool] = [
         category=ToolCategory.METEOR,
         parameters=[]
     ),
+
+    # -------------------------------------------------------------------------
+    # NEO TRACKING TOOLS
+    # -------------------------------------------------------------------------
+    Tool(
+        name="check_neo_approaches",
+        description="Check for near-Earth object (asteroid) close approaches. Shows upcoming "
+                    "asteroids passing near Earth with distance, size, and threat assessment. "
+                    "Data from NASA JPL CNEOS Close Approach Database.",
+        category=ToolCategory.METEOR,
+        parameters=[
+            ToolParameter(
+                name="days",
+                type="integer",
+                description="Number of days to look ahead (default: 7, max: 60)",
+                required=False
+            )
+        ]
+    ),
+
+    Tool(
+        name="get_neo_today",
+        description="Get asteroids making close approaches to Earth today. "
+                    "Shows designation, miss distance in lunar distances, velocity, and size.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
+
+    # -------------------------------------------------------------------------
+    # SPACE WEATHER TOOLS
+    # -------------------------------------------------------------------------
+    Tool(
+        name="get_space_weather",
+        description="Get current space weather conditions including geomagnetic storm level, "
+                    "solar wind data, Kp index, and aurora visibility. Reports impact on "
+                    "telescope tracking accuracy. Data from NOAA SWPC.",
+        category=ToolCategory.SAFETY,
+        parameters=[]
+    ),
+
+    Tool(
+        name="check_aurora",
+        description="Check if aurora (northern lights) might be visible from the observatory. "
+                    "Based on current geomagnetic activity and site latitude.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
+
+    # -------------------------------------------------------------------------
+    # HOURLY SCAN TOOLS
+    # -------------------------------------------------------------------------
+    Tool(
+        name="run_sky_scan",
+        description="Run a complete hourly sky scan. Sweeps from home base through expanding "
+                    "Hopi circles checking fireballs, NEO approaches, space weather, and "
+                    "meteor showers. Returns organized report by distance from home.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
 ]
 
 
@@ -97,17 +156,25 @@ class MeteorToolHandler:
     """
     Handler for meteor tracking voice commands.
 
-    Connects voice tools to the MeteorTrackingService.
+    Connects voice tools to the MeteorTrackingService,
+    NEO tracking, space weather, and hourly scan systems.
     """
 
-    def __init__(self, meteor_service):
+    def __init__(self, meteor_service, site_latitude: float = 38.9,
+                 site_longitude: float = -117.4, site_name: str = "Nevada"):
         """
         Initialize handler with meteor service.
 
         Args:
             meteor_service: Instance of MeteorTrackingService
+            site_latitude: Observatory latitude for space weather
+            site_longitude: Observatory longitude for scan origin
+            site_name: Observatory name
         """
         self.service = meteor_service
+        self.site_latitude = site_latitude
+        self.site_longitude = site_longitude
+        self.site_name = site_name
 
     async def handle_tool_call(self, tool_name: str, arguments: dict) -> str:
         """
@@ -130,6 +197,16 @@ class MeteorToolHandler:
             return await self._check_for_fireballs()
         elif tool_name == "get_active_watch_windows":
             return await self._get_active_watch_windows()
+        elif tool_name == "check_neo_approaches":
+            return await self._check_neo_approaches(arguments)
+        elif tool_name == "get_neo_today":
+            return await self._get_neo_today()
+        elif tool_name == "get_space_weather":
+            return await self._get_space_weather()
+        elif tool_name == "check_aurora":
+            return await self._check_aurora()
+        elif tool_name == "run_sky_scan":
+            return await self._run_sky_scan()
         else:
             return f"Unknown meteor tool: {tool_name}"
 
@@ -244,3 +321,120 @@ class MeteorToolHandler:
             return response
 
         return f"{len(windows)} active watch windows covering {windows[0].location_name} and other locations."
+
+    async def _check_neo_approaches(self, arguments: dict) -> str:
+        """Handle check_neo_approaches tool."""
+        from services.meteor_tracking.neo_client import CNEOSCloseApproachClient
+
+        days = min(int(arguments.get("days", 7)), 60)
+        client = CNEOSCloseApproachClient()
+        try:
+            approaches = await client.fetch_close_approaches(
+                date_max=__import__('datetime').datetime.utcnow()
+                + __import__('datetime').timedelta(days=days),
+                dist_max="0.1",
+            )
+        finally:
+            await client.close()
+
+        if not approaches:
+            return f"No asteroid close approaches in the next {days} days."
+
+        parts = [f"{len(approaches)} asteroid{'s' if len(approaches) != 1 else ''} approaching in the next {days} days."]
+        for neo in approaches[:3]:
+            parts.append(
+                f"{neo.designation}: {neo.distance_str}, "
+                f"{neo.diameter_str}, {neo.threat_level.lower()}."
+            )
+
+        return " ".join(parts)
+
+    async def _get_neo_today(self) -> str:
+        """Handle get_neo_today tool."""
+        from services.meteor_tracking.neo_client import fetch_today_approaches
+
+        approaches = await fetch_today_approaches()
+
+        if not approaches:
+            return "No asteroid close approaches today."
+
+        parts = [f"{len(approaches)} asteroid{'s' if len(approaches) != 1 else ''} passing Earth today."]
+        for neo in approaches[:3]:
+            parts.append(
+                f"{neo.designation} at {neo.distance_str}, "
+                f"moving {neo.velocity_km_s:.0f} kilometers per second."
+            )
+
+        return " ".join(parts)
+
+    async def _get_space_weather(self) -> str:
+        """Handle get_space_weather tool."""
+        from services.meteor_tracking.space_weather import get_space_weather_summary
+
+        summary = await get_space_weather_summary(
+            site_latitude=self.site_latitude
+        )
+
+        parts = []
+        if summary.current_kp:
+            parts.append(
+                f"Current geomagnetic conditions: {summary.geomagnetic_level.label}, "
+                f"Kp index {summary.current_kp.kp:.0f}."
+            )
+
+        if summary.solar_wind:
+            parts.append(
+                f"Solar wind at {summary.solar_wind.speed_km_s:.0f} "
+                f"kilometers per second."
+            )
+
+        parts.append(f"Observation impact: {summary.observation_impact}")
+
+        if summary.aurora_possible_at_site:
+            parts.append(
+                "Aurora may be visible from the observatory tonight."
+            )
+
+        if summary.alerts:
+            parts.append(f"Active alerts: {summary.alerts[0]}")
+
+        return " ".join(parts)
+
+    async def _check_aurora(self) -> str:
+        """Handle check_aurora tool."""
+        from services.meteor_tracking.space_weather import get_space_weather_summary
+
+        summary = await get_space_weather_summary(
+            site_latitude=self.site_latitude
+        )
+
+        if summary.aurora_possible_at_site:
+            return (
+                f"Aurora is possible at our latitude of {self.site_latitude:.0f} degrees north. "
+                f"Current Kp index is {summary.current_kp.kp:.0f}, "
+                f"which is {summary.geomagnetic_level.label}. "
+                f"Look north for green or red glows near the horizon."
+            )
+
+        if summary.current_kp:
+            needed_kp = 9 - max(0, (self.site_latitude - 40) / 5)
+            return (
+                f"Aurora is not expected at our latitude. "
+                f"Current Kp is {summary.current_kp.kp:.0f}, "
+                f"would need approximately Kp {needed_kp:.0f} or higher "
+                f"for visibility at {self.site_latitude:.0f} degrees north."
+            )
+
+        return "Unable to check aurora conditions. Space weather data unavailable."
+
+    async def _run_sky_scan(self) -> str:
+        """Handle run_sky_scan tool."""
+        from services.meteor_tracking.hourly_scan import run_hourly_scan
+
+        report = await run_hourly_scan(
+            home_lat=self.site_latitude,
+            home_lon=self.site_longitude,
+            home_name=self.site_name,
+        )
+
+        return report.to_summary()
