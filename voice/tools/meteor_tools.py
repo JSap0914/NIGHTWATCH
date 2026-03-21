@@ -76,6 +76,26 @@ METEOR_TOOLS: List[Tool] = [
         category=ToolCategory.METEOR,
         parameters=[]
     ),
+
+    # -------------------------------------------------------------------------
+    # HOURLY SCANNER TOOLS
+    # -------------------------------------------------------------------------
+    Tool(
+        name="get_scanner_status",
+        description="Get the status of the hourly event scanner. Shows scan count, "
+                    "latest results, and whether the scanner is actively running.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
+
+    Tool(
+        name="run_scan_now",
+        description="Manually trigger an immediate scan for near-Earth events. "
+                    "Checks NASA fireball database and close approach data for "
+                    "recent and upcoming events. Returns results in Lexicon prayer format.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
 ]
 
 

@@ -189,6 +189,15 @@ class ToolExecutor:
         self.register_handler("end_session", self._handle_end_session)
         self.register_handler("get_session_status", self._handle_get_session_status)
 
+        # Meteor tracking
+        self.register_handler("watch_for_meteors", self._handle_watch_for_meteors)
+        self.register_handler("get_meteor_status", self._handle_get_meteor_status)
+        self.register_handler("get_meteor_shower_info", self._handle_get_meteor_shower_info)
+        self.register_handler("check_for_fireballs", self._handle_check_for_fireballs)
+        self.register_handler("get_active_watch_windows", self._handle_get_active_watch_windows)
+        self.register_handler("get_scanner_status", self._handle_get_scanner_status)
+        self.register_handler("run_scan_now", self._handle_run_scan_now)
+
     # =========================================================================
     # Execution
     # =========================================================================
@@ -952,6 +961,206 @@ class ToolExecutor:
                 "current_target": session.current_target.name if session.current_target else None,
             },
         )
+
+    # =========================================================================
+    # Meteor Tracking Handlers
+    # =========================================================================
+
+    async def _handle_watch_for_meteors(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle watch_for_meteors tool."""
+        request = params.get("request", "")
+        if not request:
+            return ToolResult(
+                tool_name="watch_for_meteors",
+                status=ToolStatus.INVALID_PARAMS,
+                error="Missing request parameter",
+                message="Please specify what to watch for",
+            )
+
+        if not self.orchestrator.meteor:
+            return ToolResult(
+                tool_name="watch_for_meteors",
+                status=ToolStatus.ERROR,
+                error="Meteor tracking service not available",
+                message="Meteor tracking is not configured",
+            )
+
+        try:
+            result = await self.orchestrator.meteor.add_watch(request)
+            return ToolResult(
+                tool_name="watch_for_meteors",
+                status=ToolStatus.SUCCESS,
+                message=result,
+                data={"request": request},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="watch_for_meteors",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error creating watch window: {e}",
+            )
+
+    async def _handle_get_meteor_status(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle get_meteor_status tool."""
+        if not self.orchestrator.meteor:
+            return ToolResult(
+                tool_name="get_meteor_status",
+                status=ToolStatus.ERROR,
+                error="Meteor tracking service not available",
+                message="Meteor tracking is not configured",
+            )
+
+        try:
+            status = await self.orchestrator.meteor.get_status()
+            return ToolResult(
+                tool_name="get_meteor_status",
+                status=ToolStatus.SUCCESS,
+                message=status,
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="get_meteor_status",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error getting meteor status: {e}",
+            )
+
+    async def _handle_get_meteor_shower_info(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle get_meteor_shower_info tool."""
+        if not self.orchestrator.meteor:
+            return ToolResult(
+                tool_name="get_meteor_shower_info",
+                status=ToolStatus.ERROR,
+                error="Meteor tracking service not available",
+                message="Meteor tracking is not configured",
+            )
+
+        shower_name = params.get("shower_name")
+        try:
+            info = await self.orchestrator.meteor.get_shower_info(shower_name)
+            return ToolResult(
+                tool_name="get_meteor_shower_info",
+                status=ToolStatus.SUCCESS,
+                message=info,
+                data={"shower_name": shower_name},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="get_meteor_shower_info",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error getting shower info: {e}",
+            )
+
+    async def _handle_check_for_fireballs(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle check_for_fireballs tool."""
+        if not self.orchestrator.meteor:
+            return ToolResult(
+                tool_name="check_for_fireballs",
+                status=ToolStatus.ERROR,
+                error="Meteor tracking service not available",
+                message="Meteor tracking is not configured",
+            )
+
+        try:
+            result = await self.orchestrator.meteor.check_now()
+            return ToolResult(
+                tool_name="check_for_fireballs",
+                status=ToolStatus.SUCCESS,
+                message=result,
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="check_for_fireballs",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error checking for fireballs: {e}",
+            )
+
+    async def _handle_get_active_watch_windows(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle get_active_watch_windows tool."""
+        if not self.orchestrator.meteor:
+            return ToolResult(
+                tool_name="get_active_watch_windows",
+                status=ToolStatus.ERROR,
+                error="Meteor tracking service not available",
+                message="Meteor tracking is not configured",
+            )
+
+        try:
+            windows = self.orchestrator.meteor.get_active_windows()
+            window_data = [
+                {"id": w.id, "location": w.location_name, "shower": w.shower_name}
+                for w in windows
+            ]
+            count = len(windows)
+            msg = f"{count} active watch window{'s' if count != 1 else ''}"
+            return ToolResult(
+                tool_name="get_active_watch_windows",
+                status=ToolStatus.SUCCESS,
+                message=msg,
+                data={"windows": window_data, "count": count},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="get_active_watch_windows",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error getting watch windows: {e}",
+            )
+
+    async def _handle_get_scanner_status(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle get_scanner_status tool for hourly event scanner."""
+        if not self.orchestrator.hourly_scanner:
+            return ToolResult(
+                tool_name="get_scanner_status",
+                status=ToolStatus.ERROR,
+                error="Hourly scanner not available",
+                message="The hourly event scanner is not configured",
+            )
+
+        try:
+            status = await self.orchestrator.hourly_scanner.get_status()
+            return ToolResult(
+                tool_name="get_scanner_status",
+                status=ToolStatus.SUCCESS,
+                message=status,
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="get_scanner_status",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error getting scanner status: {e}",
+            )
+
+    async def _handle_run_scan_now(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle manual scan trigger for hourly event scanner."""
+        if not self.orchestrator.hourly_scanner:
+            return ToolResult(
+                tool_name="run_scan_now",
+                status=ToolStatus.ERROR,
+                error="Hourly scanner not available",
+                message="The hourly event scanner is not configured",
+            )
+
+        try:
+            result = await self.orchestrator.hourly_scanner.run_scan()
+            prayer = result.to_prayer()
+            return ToolResult(
+                tool_name="run_scan_now",
+                status=ToolStatus.SUCCESS,
+                message=prayer,
+                data=result.to_dict(),
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="run_scan_now",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Error running scan: {e}",
+            )
 
     # =========================================================================
     # Coordinate Parsing Helpers

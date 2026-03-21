@@ -1021,6 +1021,38 @@ class EnclosureServiceProtocol(ServiceProtocol, Protocol):
         ...
 
 
+class MeteorServiceProtocol(ServiceProtocol, Protocol):
+    """Protocol for meteor tracking service (Step 227)."""
+
+    async def add_watch(self, text: str) -> str:
+        """Add a watch window from natural language."""
+        ...
+
+    async def get_status(self) -> str:
+        """Get current tracking status."""
+        ...
+
+    async def get_shower_info(self, shower_name: Optional[str] = None) -> str:
+        """Get meteor shower information."""
+        ...
+
+    async def check_now(self) -> str:
+        """Manually trigger a fireball check."""
+        ...
+
+
+class HourlyScannerProtocol(ServiceProtocol, Protocol):
+    """Protocol for hourly event scanner (Step 228)."""
+
+    async def run_scan(self) -> Any:
+        """Execute a single scan cycle."""
+        ...
+
+    async def get_status(self) -> str:
+        """Get scanner status."""
+        ...
+
+
 # =============================================================================
 # Service Status and Registry
 # =============================================================================
@@ -1480,8 +1512,18 @@ class Orchestrator:
         """Get enclosure service."""
         return self.registry.get("enclosure")
 
+    @property
+    def meteor(self) -> Optional[MeteorServiceProtocol]:
+        """Get meteor tracking service."""
+        return self.registry.get("meteor")
+
+    @property
+    def hourly_scanner(self) -> Optional[HourlyScannerProtocol]:
+        """Get hourly event scanner."""
+        return self.registry.get("hourly_scanner")
+
     # =========================================================================
-    # Service Registration (Steps 215-226)
+    # Service Registration (Steps 215-228)
     # =========================================================================
 
     def register_mount(self, service: MountServiceProtocol, required: bool = True):
@@ -1531,6 +1573,14 @@ class Orchestrator:
     def register_enclosure(self, service: EnclosureServiceProtocol, required: bool = False):
         """Register enclosure/roof service (Step 226)."""
         self.registry.register("enclosure", service, required)
+
+    def register_meteor(self, service: MeteorServiceProtocol, required: bool = False):
+        """Register meteor tracking service (Step 227)."""
+        self.registry.register("meteor", service, required)
+
+    def register_hourly_scanner(self, service: HourlyScannerProtocol, required: bool = False):
+        """Register hourly event scanner (Step 228)."""
+        self.registry.register("hourly_scanner", service, required)
 
     # =========================================================================
     # Lifecycle Management
