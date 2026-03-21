@@ -148,14 +148,30 @@ class MeteorTrackingService:
         if not active_windows:
             return
 
-        # Fetch recent fireballs
+        # Fetch recent fireballs from all enabled sources
         fireballs = []
         if self._cneos:
-            cneos_fireballs = await self._cneos.fetch_fireballs(
-                start_date=datetime.utcnow() - timedelta(days=1),
-                end_date=datetime.utcnow()
-            )
-            fireballs.extend(cneos_fireballs)
+            try:
+                cneos_fireballs = await self._cneos.fetch_fireballs(
+                    start_date=datetime.utcnow() - timedelta(days=1),
+                    end_date=datetime.utcnow()
+                )
+                fireballs.extend(cneos_fireballs)
+                logger.debug(f"CNEOS returned {len(cneos_fireballs)} fireballs")
+            except Exception as e:
+                logger.warning(f"CNEOS fetch failed: {e}")
+
+        if self._ams:
+            try:
+                ams_fireballs = await self._ams.fetch_fireballs(
+                    start_date=datetime.utcnow() - timedelta(days=1),
+                    end_date=datetime.utcnow()
+                )
+                for ams_fb in ams_fireballs:
+                    fireballs.append(ams_fb.to_fireball())
+                logger.debug(f"AMS returned {len(ams_fireballs)} fireballs")
+            except Exception as e:
+                logger.warning(f"AMS fetch failed: {e}")
 
         self._watch_manager.last_check = datetime.now()
         self._watch_manager.save_state()

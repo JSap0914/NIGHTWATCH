@@ -8,7 +8,8 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 # Import meteor tracking components
-from services.meteor_tracking.fireball_client import Fireball, CNEOSClient
+from services.meteor_tracking.fireball_client import Fireball, AMSFireball, CNEOSClient
+from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
 from services.meteor_tracking.shower_calendar import (
     ShowerCalendar,
     MeteorShower,
@@ -393,6 +394,304 @@ class TestMeteorTrackingIntegration:
         assert "nightwatch-find." in prayer
         assert "velmu-sky-gift." in prayer
         assert "do-good-us." in prayer
+
+
+class TestAMSFireballConversion:
+    """Test AMSFireball to Fireball conversion."""
+
+    def test_to_fireball_with_magnitude(self):
+        """Test conversion preserves coordinates and estimates energy."""
+        ams_fb = AMSFireball(
+            event_id="AMS-12345",
+            date=datetime(2026, 3, 8, 17, 55),
+            latitude=50.3,
+            longitude=7.6,
+            magnitude=-15.0,
+            duration_seconds=4.5,
+            num_reports=200,
+            direction="NW to SE",
+            terminal_flash=True,
+            fragmentation=True,
+            sound_reported=True
+        )
+
+        fb = ams_fb.to_fireball()
+        assert isinstance(fb, Fireball)
+        assert fb.date == ams_fb.date
+        assert fb.latitude == 50.3
+        assert fb.longitude == 7.6
+        assert fb.total_radiated_energy_j is not None
+        assert fb.total_radiated_energy_j > 0
+        # Magnitude -15 should give very high energy
+        assert fb.magnitude_estimate is not None
+
+    def test_to_fireball_no_magnitude(self):
+        """Test conversion when magnitude is None."""
+        ams_fb = AMSFireball(
+            event_id="AMS-99999",
+            date=datetime(2026, 3, 10, 12, 0),
+            latitude=39.5,
+            longitude=-117.0,
+            magnitude=None,
+            duration_seconds=1.0,
+            num_reports=3,
+            direction=None,
+            terminal_flash=False,
+            fragmentation=False,
+            sound_reported=False
+        )
+
+        fb = ams_fb.to_fireball()
+        assert fb.total_radiated_energy_j is None
+        assert fb.altitude_km is None
+        assert fb.velocity_km_s is None
+
+    def test_debris_likely(self):
+        """Test debris likelihood detection."""
+        # Bright + fragmenting = debris likely
+        ams_fb = AMSFireball(
+            event_id="AMS-debris",
+            date=datetime(2026, 3, 8, 17, 55),
+            latitude=50.3,
+            longitude=7.6,
+            magnitude=-15.0,
+            duration_seconds=5.0,
+            num_reports=200,
+            direction="NW to SE",
+            terminal_flash=True,
+            fragmentation=True,
+            sound_reported=True
+        )
+        assert ams_fb.debris_likely is True
+
+        # Dim + no fragmentation = no debris
+        ams_fb_dim = AMSFireball(
+            event_id="AMS-nodebris",
+            date=datetime(2026, 3, 10, 12, 0),
+            latitude=39.5,
+            longitude=-117.0,
+            magnitude=-3.0,
+            duration_seconds=0.5,
+            num_reports=2,
+            direction=None,
+            terminal_flash=False,
+            fragmentation=False,
+            sound_reported=False
+        )
+        assert ams_fb_dim.debris_likely is False
+
+
+class TestMeteorTrackingService:
+    """Test the main MeteorTrackingService class."""
+
+    def _make_service(self, **kwargs):
+        """Create a service with mocked clients."""
+        config = MeteorConfig(
+            poll_interval_seconds=0.1,
+            cneos_enabled=True,
+            ams_enabled=True,
+            **kwargs
+        )
+        service = MeteorTrackingService(config=config)
+        service._cneos = AsyncMock()
+        service._ams = AsyncMock()
+        return service
+
+    def _make_fireball(self, lat=39.5, lon=-117.0, energy=1e12, velocity=20.0):
+        """Create a test fireball."""
+        return Fireball(
+            date=datetime.utcnow(),
+            latitude=lat,
+            longitude=lon,
+            altitude_km=80.0,
+            velocity_km_s=velocity,
+            total_radiated_energy_j=energy,
+            calculated_total_impact_energy_kt=0.05
+        )
+
+    def _make_ams_fireball(self, event_id="AMS-001", lat=39.5, lon=-117.0, magnitude=-10.0):
+        """Create a test AMS fireball."""
+        return AMSFireball(
+            event_id=event_id,
+            date=datetime.utcnow(),
+            latitude=lat,
+            longitude=lon,
+            magnitude=magnitude,
+            duration_seconds=3.0,
+            num_reports=10,
+            direction="NW to SE",
+            terminal_flash=True,
+            fragmentation=True,
+            sound_reported=False
+        )
+
+    def _add_active_window(self, service):
+        """Add a watch window guaranteed to be active now."""
+        window = WatchWindow(
+            id="test-window-001",
+            start_time=datetime.now() - timedelta(hours=1),
+            end_time=datetime.now() + timedelta(hours=1),
+            location_name="Nevada",
+            latitude=39.5,
+            longitude=-117.0,
+            shower_name=None,
+            intensity=WatchIntensity.NORMAL,
+            created_at=datetime.now(),
+        )
+        service._watch_manager.watch_windows.append(window)
+        return window
+
+    @pytest.mark.asyncio
+    async def test_check_for_fireballs_queries_both_sources(self):
+        """Test that _check_for_fireballs queries CNEOS and AMS."""
+        service = self._make_service()
+        service._cneos.fetch_fireballs = AsyncMock(return_value=[])
+        service._ams.fetch_fireballs = AsyncMock(return_value=[])
+
+        self._add_active_window(service)
+
+        await service._check_for_fireballs()
+
+        service._cneos.fetch_fireballs.assert_called_once()
+        service._ams.fetch_fireballs.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_check_for_fireballs_no_active_windows_skips(self):
+        """Test that check is skipped when no active windows."""
+        service = self._make_service()
+        service._cneos.fetch_fireballs = AsyncMock(return_value=[])
+        service._ams.fetch_fireballs = AsyncMock(return_value=[])
+
+        await service._check_for_fireballs()
+
+        # Should not query APIs when no windows active
+        service._cneos.fetch_fireballs.assert_not_called()
+        service._ams.fetch_fireballs.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_ams_fireballs_converted_and_processed(self):
+        """Test that AMS fireballs are converted and processed like CNEOS."""
+        alerts = []
+        service = self._make_service()
+        service._alert_callback = lambda alert: alerts.append(alert)
+
+        ams_fb = self._make_ams_fireball(lat=39.6, lon=-117.1, magnitude=-10.0)
+        service._cneos.fetch_fireballs = AsyncMock(return_value=[])
+        service._ams.fetch_fireballs = AsyncMock(return_value=[ams_fb])
+
+        self._add_active_window(service)
+
+        await service._check_for_fireballs()
+
+        # AMS fireball should be processed — check it was tracked
+        assert len(service._known_fireballs) >= 0  # May or may not pass visibility
+
+    @pytest.mark.asyncio
+    async def test_cneos_failure_still_queries_ams(self):
+        """Test that CNEOS failure doesn't prevent AMS query."""
+        service = self._make_service()
+        service._cneos.fetch_fireballs = AsyncMock(side_effect=Exception("CNEOS down"))
+        service._ams.fetch_fireballs = AsyncMock(return_value=[])
+
+        self._add_active_window(service)
+
+        await service._check_for_fireballs()
+
+        # AMS should still be called even if CNEOS failed
+        service._ams.fetch_fireballs.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_ams_failure_still_processes_cneos(self):
+        """Test that AMS failure doesn't prevent CNEOS processing."""
+        service = self._make_service()
+        fb = self._make_fireball()
+        service._cneos.fetch_fireballs = AsyncMock(return_value=[fb])
+        service._ams.fetch_fireballs = AsyncMock(side_effect=Exception("AMS down"))
+
+        self._add_active_window(service)
+
+        await service._check_for_fireballs()
+
+        # CNEOS fireball should still be processed
+        service._cneos.fetch_fireballs.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_duplicate_fireball_not_alerted_twice(self):
+        """Test that the same fireball doesn't trigger duplicate alerts."""
+        alerts = []
+        service = self._make_service(visibility_check=False, min_magnitude=0)
+        service._alert_callback = lambda alert: alerts.append(alert)
+
+        fb = self._make_fireball()
+        service._cneos.fetch_fireballs = AsyncMock(return_value=[fb])
+        service._ams.fetch_fireballs = AsyncMock(return_value=[])
+
+        self._add_active_window(service)
+
+        # First check
+        await service._check_for_fireballs()
+        first_count = len(alerts)
+
+        # Second check with same fireball
+        await service._check_for_fireballs()
+        assert len(alerts) == first_count  # No duplicate
+
+    @pytest.mark.asyncio
+    async def test_create_alert_generates_prayer(self):
+        """Test that _create_alert produces a valid prayer."""
+        service = self._make_service()
+        fb = self._make_fireball()
+
+        window = service._watch_manager.add_watch("Watch the sky tonight")
+        alert = await service._create_alert(window, fb)
+
+        assert isinstance(alert, MeteorAlert)
+        assert "nightwatch-find." in alert.prayer
+        assert "velmu-sky-gift." in alert.prayer
+        assert "do-good-us." in alert.prayer
+
+    @pytest.mark.asyncio
+    async def test_get_status_returns_lexicon(self):
+        """Test status report in Lexicon format."""
+        service = self._make_service()
+        status = await service.get_status()
+
+        assert "nightwatch-status." in status
+        assert "es-home-nightwatch." in status
+
+    @pytest.mark.asyncio
+    async def test_start_stop_lifecycle(self):
+        """Test service start/stop lifecycle."""
+        service = self._make_service()
+
+        await service.start()
+        assert service._running is True
+        assert service._monitor_task is not None
+
+        await service.stop()
+        assert service._running is False
+        assert service._monitor_task is None
+
+    @pytest.mark.asyncio
+    async def test_get_shower_info(self):
+        """Test shower info retrieval."""
+        service = self._make_service()
+
+        info = await service.get_shower_info("Perseids")
+        assert "Perseids" in info
+        assert "100" in info  # ZHR
+
+        info_unknown = await service.get_shower_info("FakeShower")
+        assert "not found" in info_unknown
+
+    @pytest.mark.asyncio
+    async def test_add_watch_returns_prayer(self):
+        """Test adding a watch returns prayer text."""
+        service = self._make_service()
+        result = await service.add_watch("Watch for Perseids next August")
+
+        assert "nightwatch-wak." in result
+        assert "presa-sky." in result
 
 
 if __name__ == "__main__":

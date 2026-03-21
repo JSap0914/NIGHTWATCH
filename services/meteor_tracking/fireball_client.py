@@ -83,6 +83,22 @@ class AMSFireball:
         slow = self.duration_seconds is not None and self.duration_seconds > 3
         return (bright or slow) and (self.terminal_flash or self.fragmentation)
 
+    def to_fireball(self) -> 'Fireball':
+        """Convert to unified Fireball dataclass for processing pipeline."""
+        energy_j = None
+        if self.magnitude is not None:
+            energy_j = 1e10 * 10 ** (-(self.magnitude + 10) / 2.5)
+
+        return Fireball(
+            date=self.date,
+            latitude=self.latitude,
+            longitude=self.longitude,
+            altitude_km=None,
+            velocity_km_s=None,
+            total_radiated_energy_j=energy_j,
+            calculated_total_impact_energy_kt=None,
+        )
+
 
 class CNEOSClient:
     """
