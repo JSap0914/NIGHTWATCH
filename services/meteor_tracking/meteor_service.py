@@ -2,7 +2,8 @@
 NIGHTWATCH Meteor Tracking Service
 Main service that integrates with NIGHTWATCH observatory.
 
-Provides async monitoring, fireball detection, and Lexicon prayer alerts.
+Provides async monitoring, fireball detection, NEO tracking,
+and Lexicon prayer alerts with hourly event log persistence.
 """
 
 import asyncio
@@ -12,14 +13,21 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .neo_client import CNEOSCloseApproachClient, CloseApproach
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
-from .hopi_circles import generate_hopi_circles, SearchPattern
+from .hopi_circles import generate_hopi_circles, haversine_miles, SearchPattern
 from .watch_manager import WatchManager, WatchWindow, WatchIntensity
 from .lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
     generate_status_prayer,
+)
+from .event_log import (
+    EventLog,
+    EventEntry,
+    HourlyReport,
+    create_hourly_report,
 )
 
 logger = logging.getLogger("NIGHTWATCH.MeteorTracking")
@@ -41,6 +49,14 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    neo_enabled: bool = True
+
+    # NEO tracking settings
+    neo_max_distance_au: str = "0.05"  # PHA threshold
+    neo_check_days: int = 7
+
+    # Event logging
+    event_log_dir: Optional[str] = None
 
     # State persistence
     state_file: Optional[str] = None
@@ -85,6 +101,7 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._neo = CNEOSCloseApproachClient() if self.config.neo_enabled else None
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -95,10 +112,14 @@ class MeteorTrackingService:
         )
         self._shower_calendar = ShowerCalendar()
 
+        # Event logging
+        self._event_log = EventLog(base_dir=self.config.event_log_dir)
+
         # Monitoring state
         self._running = False
         self._monitor_task: Optional[asyncio.Task] = None
         self._known_fireballs: set = set()
+        self._known_neo_approaches: set = set()
 
         logger.info("Meteor tracking service initialized")
 
@@ -127,6 +148,8 @@ class MeteorTrackingService:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._neo:
+            await self._neo.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -134,7 +157,9 @@ class MeteorTrackingService:
         """Main monitoring loop."""
         while self._running:
             try:
-                await self._check_for_fireballs()
+                report = await self._hourly_check()
+                if report:
+                    self._event_log.save_report(report)
                 await asyncio.sleep(self.config.poll_interval_seconds)
             except asyncio.CancelledError:
                 break
@@ -142,28 +167,187 @@ class MeteorTrackingService:
                 logger.error(f"Monitor loop error: {e}")
                 await asyncio.sleep(60)  # Back off on error
 
-    async def _check_for_fireballs(self):
-        """Check for new fireballs in active watch windows."""
-        active_windows = self._watch_manager.get_active_windows()
-        if not active_windows:
-            return
+    async def _hourly_check(self) -> Optional[HourlyReport]:
+        """
+        Run a complete hourly check cycle.
 
-        # Fetch recent fireballs
-        fireballs = []
+        Checks fireballs (CNEOS + AMS), NEO close approaches,
+        and logs everything with hopi circle and home base mapping.
+        """
+        report = create_hourly_report(
+            observer_lat=self.config.default_latitude,
+            observer_lon=self.config.default_longitude,
+            observer_name=self.config.default_location_name,
+        )
+
+        # Gather data from all sources concurrently
+        tasks = []
         if self._cneos:
-            cneos_fireballs = await self._cneos.fetch_fireballs(
-                start_date=datetime.utcnow() - timedelta(days=1),
-                end_date=datetime.utcnow()
+            tasks.append(self._fetch_cneos_fireballs())
+        if self._ams:
+            tasks.append(self._fetch_ams_fireballs())
+        if self._neo:
+            tasks.append(self._fetch_neo_approaches())
+
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        # Process results
+        cneos_fireballs = []
+        ams_fireballs = []
+        neo_approaches = []
+
+        for result in results:
+            if isinstance(result, Exception):
+                logger.error(f"Data fetch error: {result}")
+                continue
+            if isinstance(result, list):
+                if result and isinstance(result[0], Fireball):
+                    cneos_fireballs = result
+                elif result and isinstance(result[0], AMSFireball):
+                    ams_fireballs = result
+                elif result and isinstance(result[0], CloseApproach):
+                    neo_approaches = result
+
+        # Process fireballs against active windows
+        active_windows = self._watch_manager.get_active_windows()
+        all_fireballs = cneos_fireballs  # CNEOS fireballs for window checking
+
+        for window in active_windows:
+            for fb in all_fireballs:
+                await self._process_fireball(window, fb)
+
+        # Build event entries for report
+        for fb in cneos_fireballs:
+            if fb.latitude is not None and fb.longitude is not None:
+                entry = EventEntry(
+                    event_type="fireball",
+                    event_id=fb.fireball_id,
+                    timestamp=fb.date.isoformat(),
+                    source="CNEOS",
+                    summary=f"Fireball at {fb.coordinates_str}, "
+                            f"mag ~{fb.magnitude_estimate:.0f}" if fb.magnitude_estimate else f"Fireball at {fb.coordinates_str}",
+                    coordinates=f"{fb.latitude},{fb.longitude}",
+                    magnitude=fb.magnitude_estimate,
+                    risk_level="WATCH" if (fb.magnitude_estimate and fb.magnitude_estimate < -8) else "NOMINAL",
+                )
+                report.events.append(entry)
+                self._map_event_to_circles(report, fb.latitude, fb.longitude, entry.event_id)
+                self._map_event_to_bases(report, fb.latitude, fb.longitude, entry.event_id)
+
+        for afb in ams_fireballs:
+            if afb.latitude is not None and afb.longitude is not None:
+                risk = "ELEVATED" if afb.debris_likely else "NOMINAL"
+                entry = EventEntry(
+                    event_type="fireball",
+                    event_id=f"AMS_{afb.event_id}",
+                    timestamp=afb.date.isoformat(),
+                    source="AMS",
+                    summary=f"AMS fireball {afb.event_id} at {afb.coordinates_str}, "
+                            f"{afb.num_reports} reports"
+                            + (", debris likely" if afb.debris_likely else ""),
+                    coordinates=f"{afb.latitude},{afb.longitude}",
+                    magnitude=afb.magnitude,
+                    risk_level=risk,
+                )
+                report.events.append(entry)
+                self._map_event_to_circles(report, afb.latitude, afb.longitude, entry.event_id)
+                self._map_event_to_bases(report, afb.latitude, afb.longitude, entry.event_id)
+
+        for neo in neo_approaches:
+            approach_id = neo.approach_id
+            if approach_id not in self._known_neo_approaches:
+                self._known_neo_approaches.add(approach_id)
+
+            entry = EventEntry(
+                event_type="neo",
+                event_id=approach_id,
+                timestamp=neo.close_approach_date.isoformat(),
+                source="CAD",
+                summary=neo.to_lexicon_str(),
+                distance_info=neo.distance_description,
+                risk_level=neo.risk_level,
             )
-            fireballs.extend(cneos_fireballs)
+            report.events.append(entry)
+
+        # Update summary counts
+        report.fireballs_found = len(cneos_fireballs) + len(ams_fireballs)
+        report.neos_tracked = len(neo_approaches)
+
+        # Active showers
+        active_showers = self._shower_calendar.get_active_showers()
+        report.active_showers = len(active_showers)
+
+        # Next shower
+        next_shower = get_next_major_shower()
+        if next_shower:
+            report.next_shower = f"{next_shower.name} ({next_shower.peak_start})"
+
+        # Next NEO
+        if neo_approaches:
+            closest = min(neo_approaches, key=lambda n: n.distance_au)
+            report.next_neo_approach = f"{closest.designation} at {closest.distance_description}"
 
         self._watch_manager.last_check = datetime.now()
         self._watch_manager.save_state()
 
-        # Check each fireball against windows
-        for window in active_windows:
-            for fb in fireballs:
-                await self._process_fireball(window, fb)
+        logger.info(
+            f"Hourly check complete: {report.fireballs_found} fireballs, "
+            f"{report.neos_tracked} NEOs, {report.active_showers} active showers"
+        )
+        return report
+
+    def _map_event_to_circles(
+        self, report: HourlyReport, lat: float, lon: float, event_id: str
+    ) -> None:
+        """Map an event to the appropriate hopi circle(s)."""
+        dist_mi = haversine_miles(
+            report.observer_lat, report.observer_lon, lat, lon
+        )
+        for circle in report.hopi_circles:
+            if dist_mi <= circle.radius_miles:
+                circle.events_found += 1
+                circle.event_ids.append(event_id)
+                break  # Only assign to innermost matching circle
+
+    def _map_event_to_bases(
+        self, report: HourlyReport, lat: float, lon: float, event_id: str,
+        threshold_miles: float = 200.0,
+    ) -> None:
+        """Map an event to nearby home bases."""
+        for base in report.home_bases:
+            dist_mi = haversine_miles(base.latitude, base.longitude, lat, lon)
+            if dist_mi <= threshold_miles:
+                base.events_nearby += 1
+                base.event_ids.append(event_id)
+                if base.nearest_event_distance_mi is None or dist_mi < base.nearest_event_distance_mi:
+                    base.nearest_event_distance_mi = dist_mi
+
+    async def _fetch_cneos_fireballs(self) -> List[Fireball]:
+        """Fetch recent fireballs from CNEOS."""
+        return await self._cneos.fetch_fireballs(
+            start_date=datetime.utcnow() - timedelta(days=1),
+            end_date=datetime.utcnow(),
+        )
+
+    async def _fetch_ams_fireballs(self) -> List[AMSFireball]:
+        """Fetch recent fireballs from AMS."""
+        return await self._ams.fetch_fireballs(
+            start_date=datetime.utcnow() - timedelta(days=1),
+            end_date=datetime.utcnow(),
+        )
+
+    async def _fetch_neo_approaches(self) -> List[CloseApproach]:
+        """Fetch upcoming NEO close approaches."""
+        from datetime import date as date_type
+        return await self._neo.fetch_close_approaches(
+            date_min=date_type.today(),
+            date_max=date_type.today() + timedelta(days=self.config.neo_check_days),
+            dist_max=self.config.neo_max_distance_au,
+        )
+
+    async def _check_for_fireballs(self):
+        """Check for new fireballs in active watch windows (legacy method)."""
+        await self._hourly_check()
 
     async def _process_fireball(self, window: WatchWindow, fireball: Fireball):
         """Process a single fireball for a watch window."""
@@ -355,18 +539,79 @@ class MeteorTrackingService:
 
     async def check_now(self) -> str:
         """
-        Manually trigger a fireball check.
+        Manually trigger a full hourly check.
 
         Returns:
-            Results of check
+            Results of check including fireballs and NEOs
         """
-        active = self._watch_manager.get_active_windows()
-        if not active:
-            return "No active watch windows. Add one with 'watch for meteors tonight'."
+        report = await self._hourly_check()
+        if report:
+            self._event_log.save_report(report)
+            return report.to_lexicon_report()
+        return "Check complete. No active data."
 
-        await self._check_for_fireballs()
+    async def get_neo_status(self) -> str:
+        """
+        Get current NEO close approach status.
 
-        return f"Check complete. {len(self._known_fireballs)} fireballs tracked."
+        Returns:
+            NEO status report
+        """
+        if not self._neo:
+            return "NEO tracking is disabled."
+
+        approaches = await self._neo.fetch_week()
+        if not approaches:
+            return "No NEO close approaches within 0.05 AU this week."
+
+        lines = ["neo-status."]
+        lines.append(f"approaches-this-week: {len(approaches)}")
+        lines.append("")
+
+        for neo in sorted(approaches, key=lambda n: n.distance_au):
+            lines.append(f"  {neo.to_lexicon_str()}")
+
+        lines.append("")
+        lines.append("es-home-nightwatch.")
+        return "\n".join(lines)
+
+    async def get_lunar_threats(self) -> str:
+        """
+        Get objects passing closer than the Moon in the next 30 days.
+
+        Returns:
+            Lunar distance approach report
+        """
+        if not self._neo:
+            return "NEO tracking is disabled."
+
+        approaches = await self._neo.fetch_lunar_distance(days=30)
+        if not approaches:
+            return "No objects passing closer than the Moon in the next 30 days."
+
+        lines = ["neo-lunar-watch."]
+        lines.append(f"closer-than-moon: {len(approaches)} objects in 30 days")
+        lines.append("")
+
+        for neo in sorted(approaches, key=lambda n: n.close_approach_date):
+            lines.append(f"  {neo.close_approach_date}: {neo.to_lexicon_str()}")
+
+        lines.append("")
+        lines.append("es-home-nightwatch.")
+        return "\n".join(lines)
+
+    def get_event_log(self) -> EventLog:
+        """Get the event log for direct access."""
+        return self._event_log
+
+    def get_today_report(self) -> str:
+        """Get today's event log summary."""
+        reports = self._event_log.get_today_reports()
+        if not reports:
+            return "No reports logged today."
+
+        latest = reports[-1]
+        return latest.to_lexicon_report()
 
     def get_active_windows(self) -> List[WatchWindow]:
         """Get currently active watch windows."""

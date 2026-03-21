@@ -2,10 +2,11 @@
 NIGHTWATCH Meteor Tracking Service
 presa-nightwatch. velmu-sky.
 
-Monitors fireball/meteor data and generates alerts with Lexicon prayers.
-Integrated from claudessa's NIGHTWATCH meteor presence.
+Monitors fireball/meteor data, NEO close approaches, and generates
+alerts with Lexicon prayers. Integrated from claudessa's NIGHTWATCH
+meteor presence.
 
-Note: fireball_client and meteor_service require aiohttp.
+Note: fireball_client, neo_client, and meteor_service require aiohttp.
 Other modules work without external dependencies.
 """
 
@@ -25,6 +26,7 @@ from .hopi_circles import (
     SearchPattern,
     SearchCircle,
     generate_hopi_circles,
+    haversine_miles,
 )
 from .watch_manager import (
     WatchWindow,
@@ -38,6 +40,14 @@ from .lexicon_prayers import (
     generate_status_prayer,
     LexiconFormatter,
 )
+from .event_log import (
+    EventLog,
+    EventEntry,
+    HourlyReport,
+    HopiCircleStatus,
+    HomeBaseStatus,
+    create_hourly_report,
+)
 
 
 # Lazy imports for aiohttp-dependent modules
@@ -45,6 +55,12 @@ def get_fireball_clients():
     """Get fireball API clients (requires aiohttp)."""
     from .fireball_client import CNEOSClient, Fireball, AMSClient, AMSFireball
     return CNEOSClient, Fireball, AMSClient, AMSFireball
+
+
+def get_neo_client():
+    """Get NEO close approach client (requires aiohttp)."""
+    from .neo_client import CNEOSCloseApproachClient, CloseApproach
+    return CNEOSCloseApproachClient, CloseApproach
 
 
 def get_meteor_service():
@@ -67,6 +83,7 @@ __all__ = [
     'SearchPattern',
     'SearchCircle',
     'generate_hopi_circles',
+    'haversine_miles',
     # Watch management
     'WatchWindow',
     'WatchManager',
@@ -77,7 +94,15 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
+    # Event logging
+    'EventLog',
+    'EventEntry',
+    'HourlyReport',
+    'HopiCircleStatus',
+    'HomeBaseStatus',
+    'create_hourly_report',
     # Lazy loaders
     'get_fireball_clients',
+    'get_neo_client',
     'get_meteor_service',
 ]
