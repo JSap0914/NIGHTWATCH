@@ -13,7 +13,12 @@ from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
-from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
+from .trajectory import (
+    calculate_trajectory,
+    estimate_trajectory_from_single_point,
+    is_visible_from,
+    TrajectoryResult,
+)
 from .hopi_circles import generate_hopi_circles, SearchPattern
 from .watch_manager import WatchManager, WatchWindow, WatchIntensity
 from .lexicon_prayers import (
@@ -148,8 +153,8 @@ class MeteorTrackingService:
         if not active_windows:
             return
 
-        # Fetch recent fireballs
-        fireballs = []
+        # Fetch recent fireballs from CNEOS
+        fireballs: List[Fireball] = []
         if self._cneos:
             cneos_fireballs = await self._cneos.fetch_fireballs(
                 start_date=datetime.utcnow() - timedelta(days=1),
@@ -157,13 +162,27 @@ class MeteorTrackingService:
             )
             fireballs.extend(cneos_fireballs)
 
+        # Fetch observer-reported fireballs from AMS
+        ams_fireballs: List[AMSFireball] = []
+        if self._ams:
+            ams_fireballs = await self._ams.fetch_fireballs(
+                start_date=datetime.utcnow() - timedelta(days=1),
+                end_date=datetime.utcnow(),
+                min_reports=2
+            )
+
         self._watch_manager.last_check = datetime.now()
         self._watch_manager.save_state()
 
-        # Check each fireball against windows
+        # Check CNEOS fireballs against windows
         for window in active_windows:
             for fb in fireballs:
                 await self._process_fireball(window, fb)
+
+        # Check AMS fireballs against windows
+        for window in active_windows:
+            for ams_fb in ams_fireballs:
+                await self._process_ams_fireball(window, ams_fb)
 
     async def _process_fireball(self, window: WatchWindow, fireball: Fireball):
         """Process a single fireball for a watch window."""
@@ -207,18 +226,67 @@ class MeteorTrackingService:
             except Exception as e:
                 logger.error(f"Alert callback error: {e}")
 
+    async def _process_ams_fireball(self, window: WatchWindow, ams_fb: AMSFireball):
+        """Process an AMS observer-reported fireball for a watch window."""
+        # Skip if already seen (use AMS event ID)
+        ams_id = f"ams_{ams_fb.event_id}"
+        if ams_id in self._known_fireballs:
+            return
+
+        # Need coordinates to check visibility
+        if ams_fb.latitude is None or ams_fb.longitude is None:
+            return
+
+        # Check visibility from watch location
+        if self.config.visibility_check:
+            visible = is_visible_from(
+                window.latitude, window.longitude,
+                ams_fb.latitude, ams_fb.longitude,
+                event_alt_km=80.0
+            )
+            if not visible:
+                return
+
+        # Check magnitude threshold
+        if ams_fb.magnitude and ams_fb.magnitude > self.config.min_magnitude:
+            return
+
+        # New AMS fireball found
+        self._known_fireballs.add(ams_id)
+        logger.info(f"AMS fireball detected: {ams_id} at {ams_fb.coordinates_str} ({ams_fb.num_reports} reports)")
+
+        # Convert to CNEOS Fireball for alert generation
+        fireball = Fireball(
+            date=ams_fb.date,
+            latitude=ams_fb.latitude,
+            longitude=ams_fb.longitude,
+            altitude_km=None,
+            velocity_km_s=None,
+            total_radiated_energy_j=None,
+            calculated_total_impact_energy_kt=None,
+        )
+
+        alert = await self._create_alert(window, fireball)
+
+        if self._alert_callback:
+            try:
+                if asyncio.iscoroutinefunction(self._alert_callback):
+                    await self._alert_callback(alert)
+                else:
+                    self._alert_callback(alert)
+            except Exception as e:
+                logger.error(f"AMS alert callback error: {e}")
+
     async def _create_alert(self, window: WatchWindow, fireball: Fireball) -> MeteorAlert:
         """Create a full meteor alert with prayer."""
-        # Calculate trajectory if we have enough data
-        trajectory = None
-        if fireball.velocity_km_s:
-            trajectory = calculate_trajectory(
-                start_lat=fireball.latitude,
-                start_lon=fireball.longitude,
-                end_lat=fireball.latitude,
-                end_lon=fireball.longitude,
-                velocity_km_s=fireball.velocity_km_s
-            )
+        # Calculate trajectory from available data
+        # CNEOS gives a single detection point; use single-point estimate
+        # Full trajectory calc requires distinct start/end observations
+        trajectory = estimate_trajectory_from_single_point(
+            lat=fireball.latitude,
+            lon=fireball.longitude,
+            velocity_km_s=fireball.velocity_km_s
+        )
 
         # Generate search pattern if debris possible
         search_pattern = None
@@ -375,3 +443,27 @@ class MeteorTrackingService:
     def cleanup_expired(self):
         """Remove expired watch windows."""
         self._watch_manager.cleanup_expired()
+
+    async def run_hourly_scan(self) -> str:
+        """
+        Run the hourly scan pattern.
+
+        Scans outward from starting coords through Hopi circles,
+        checks home bases, and looks ahead at upcoming events.
+
+        Returns:
+            Scan report in Lexicon prayer format
+        """
+        from .hourly_scan import HourlyScanRunner
+
+        scanner = HourlyScanRunner(
+            starting_lat=self.config.default_latitude,
+            starting_lon=self.config.default_longitude,
+            cneos_client=self._cneos,
+            ams_client=self._ams,
+        )
+        # Don't let scanner close clients we share
+        scanner._owns_clients = False
+
+        report = await scanner.run_scan()
+        return report.to_prayer()
