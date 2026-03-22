@@ -53,6 +53,18 @@ def get_meteor_service():
     return MeteorTrackingService, MeteorConfig, MeteorAlert
 
 
+def get_neo_client():
+    """Get NEO close approach client (requires aiohttp)."""
+    from .neo_client import NEOClient, CloseApproach
+    return NEOClient, CloseApproach
+
+
+def get_hourly_scanner():
+    """Get hourly event scanner (requires aiohttp)."""
+    from .hourly_scanner import HourlyScanner, ContinuousScanner, ScanResult
+    return HourlyScanner, ContinuousScanner, ScanResult
+
+
 __all__ = [
     # Shower calendar
     'ShowerCalendar',
@@ -80,4 +92,6 @@ __all__ = [
     # Lazy loaders
     'get_fireball_clients',
     'get_meteor_service',
+    'get_neo_client',
+    'get_hourly_scanner',
 ]

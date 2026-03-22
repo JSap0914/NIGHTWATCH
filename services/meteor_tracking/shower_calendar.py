@@ -41,6 +41,19 @@ class MeteorShower:
 # Major meteor showers (2026 dates - adjust year as needed)
 METEOR_SHOWERS_2026 = [
     MeteorShower(
+        name="Antihelion Source",
+        peak_start=date(2026, 1, 1),
+        peak_end=date(2026, 12, 31),
+        zhr=2,
+        radiant_ra=190.0,
+        radiant_dec=-5.0,
+        radiant_constellation="Virgo",
+        velocity_km_s=30.0,
+        parent_body=None,
+        notes="Year-round diffuse source; radiant drifts with ecliptic; "
+              "best around 0100 local time; includes historical Virginid complex"
+    ),
+    MeteorShower(
         name="Quadrantids",
         peak_start=date(2026, 1, 3),
         peak_end=date(2026, 1, 4),
@@ -53,6 +66,31 @@ METEOR_SHOWERS_2026 = [
         notes="Sharp peak, only ~6 hours at maximum"
     ),
     MeteorShower(
+        name="Gamma Normids",
+        peak_start=date(2026, 3, 13),
+        peak_end=date(2026, 3, 15),
+        zhr=6,
+        radiant_ra=249.0,
+        radiant_dec=-50.0,
+        radiant_constellation="Norma",
+        velocity_km_s=56.0,
+        parent_body=None,
+        notes="Active late Feb to late March; best from Southern Hemisphere"
+    ),
+    MeteorShower(
+        name="Eta Virginids",
+        peak_start=date(2026, 3, 16),
+        peak_end=date(2026, 3, 20),
+        zhr=2,
+        radiant_ra=185.0,
+        radiant_dec=-3.0,
+        radiant_constellation="Virgo",
+        velocity_km_s=29.0,
+        parent_body=None,
+        notes="Enhanced fireball activity on ~4yr cycle (2017,2021,2025); "
+              "carbonaceous asteroidal origin; Geminid-like physical properties"
+    ),
+    MeteorShower(
         name="Lyrids",
         peak_start=date(2026, 4, 21),
         peak_end=date(2026, 4, 22),
@@ -63,6 +101,18 @@ METEOR_SHOWERS_2026 = [
         velocity_km_s=49.0,
         parent_body="Comet C/1861 G1 Thatcher",
         notes="Oldest recorded shower, 687 BCE"
+    ),
+    MeteorShower(
+        name="Nu Cygnids",
+        peak_start=date(2026, 4, 21),
+        peak_end=date(2026, 4, 23),
+        zhr=3,
+        radiant_ra=300.0,
+        radiant_dec=53.0,
+        radiant_constellation="Cygnus",
+        velocity_km_s=37.0,
+        parent_body=None,
+        notes="Active March 22 to April 23; low rates but can produce bright meteors"
     ),
     MeteorShower(
         name="Eta Aquariids",
