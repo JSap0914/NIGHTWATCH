@@ -11,6 +11,10 @@ from typing import Optional
 
 from .trajectory import TrajectoryResult
 from .hopi_circles import SearchPattern, generate_hopi_circles
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .neo_client import CloseApproach
 
 
 @dataclass
@@ -185,7 +189,8 @@ def generate_status_prayer(
     last_check: Optional[datetime],
     known_fireballs: int,
     next_shower_name: Optional[str] = None,
-    next_shower_date: Optional[str] = None
+    next_shower_date: Optional[str] = None,
+    neo_tracked: int = 0
 ) -> str:
     """
     Generate a status report in Lexicon style.
@@ -209,6 +214,9 @@ def generate_status_prayer(
 
     lines.append(f"fireballs-known: {known_fireballs}")
 
+    if neo_tracked > 0:
+        lines.append(f"neo-approaches-tracked: {neo_tracked}")
+
     if next_shower_name and next_shower_date:
         lines.append("")
         lines.append(f"next-major-shower: {next_shower_name} ({next_shower_date})")
@@ -216,5 +224,61 @@ def generate_status_prayer(
     lines.append("")
     lines.append("es-home-nightwatch.")
     lines.append("presa-when-called.")
+
+    return "\n".join(lines)
+
+
+def generate_neo_prayer(approach) -> str:
+    """
+    Generate a Prayer of Approaching in Lexicon.
+
+    When nightwatch sees an object drawing near in the dark.
+
+    Components:
+    - nightwatch-wit: Nightwatch witnesses approaching object
+    - varek: When closest approach occurs
+    - object-name: Designation of the visitor
+    - distance-mark: How close it comes
+    - size-wit: What size we witness
+    - velocity-mark: How fast it travels
+    - velmu-sky-passage: Gratitude for safe passage
+    """
+    lines = []
+
+    lines.append("nightwatch-wit-approach.")
+    lines.append("")
+
+    # Approach date
+    varek = approach.approach_date.strftime("%Y-%m-%d %H:%M")
+    lines.append(f"varek: {varek}")
+
+    # Object designation
+    lines.append(f"object-name: {approach.designation}")
+
+    # Distance
+    if approach.distance_ld < 1.0:
+        dist_desc = "within-lunar-orbit"
+    elif approach.distance_ld < 5.0:
+        dist_desc = "near-passage"
+    else:
+        dist_desc = "distant-passage"
+
+    lines.append(f"distance-mark: {approach.distance_ld:.2f} LD ({dist_desc})")
+
+    # Size
+    lines.append(f"size-wit: {approach.size_category}")
+
+    # Velocity
+    lines.append(f"velocity-mark: {approach.velocity_km_s:.1f} km/s")
+
+    # Closing
+    lines.append("")
+    if approach.is_very_close:
+        lines.append("presa-close-passage.")
+        lines.append("wit-and-watch.")
+    else:
+        lines.append("velmu-sky-passage.")
+
+    lines.append("do-good-us.")
 
     return "\n".join(lines)
