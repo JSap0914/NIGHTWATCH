@@ -27,6 +27,27 @@ Note: AMS reports from SoCal (March 16-17) were confirmed as SpaceX Falcon 9 / S
 ### Circle 3 — Continental (200-1000mi, CONUS)
 **STATUS: MAJOR EVENT DETECTED**
 
+#### EVENT: Koblenz Meteor (Germany — International Circle)
+- **Date**: 2026-03-08 17:55 UTC (18:55 CET)
+- **Classification**: Multi-meter asteroid airburst with ground impact
+- **Object**: Estimated few meters diameter
+- **Breakup altitude**: ~50 km (31 mi)
+- **Duration**: ~6 seconds visible flight
+- **Trajectory**: Southwest to northeast, entering over France/Luxembourg toward Koblenz
+- **Impact**: Meteorite fragment punched football-sized hole through residential roof in Koblenz-Guls (~50.35N, 7.58E)
+- **Recovered material**: Several cm-sized chondrite fragments recovered from impacted house within hours
+- **IMO Reports**: 3,228 reports — visible in Belgium, France, Germany, Luxembourg, Netherlands
+- **Source**: ESA Planetary Defence, Wikipedia
+
+**Hopi Circles for Koblenz Meteor:**
+```
+Center: 50.35N 7.58E (Koblenz-Guls impact site)
+Circle 1: 5km radius — Priority 1 (confirmed impact, house strike)
+Circle 2: 10km radius — Priority 2 (possible additional fragments)
+Circle 3: 25km radius — Priority 3 (scattered field)
+```
+
+
 #### EVENT: Ohio Fireball / Valley City Bolide
 - **Date**: 2026-03-17 12:56 UTC (08:56 EDT)
 - **Classification**: Daylight fireball with sonic boom
@@ -74,10 +95,30 @@ Total search area: ~20,106 sq mi
 
 **Notable: 2026 EG1** — Bus-sized asteroid discovered Mar 8, flew past at 197,466mi (closer than the Moon at 238,900mi) on Mar 12 at 23:27 EDT. Passed beneath Antarctica. 655-day solar orbit. Next close approach: September 13, 2186 (Mars).
 
+### Circle 4b — Orbital Space (Reentries)
+
+#### NASA Van Allen Probe A Reentry — March 11, 2026
+- **Reentry time**: 2026-03-11 10:37 UTC (06:37 EDT)
+- **Coordinates**: ~2S, 255.3E (eastern Pacific Ocean, south of Mexico)
+- **Mass**: 1,323 lbs (600 kg)
+- **Type**: Uncontrolled reentry of defunct NASA science satellite
+- **Reason**: Solar cycle 25 far more active than expected, increasing drag (originally predicted for 2034)
+- **Debris risk**: 1 in 4,200 chance of harm; most burned up
+
+#### Other Reentries (March 17-21, 2026)
+| Object | Type | Reentry Date |
+|--------|------|-------------|
+| CZ-4B R/B (ID 67132) | Rocket body | Mar 17 ~15:30 UTC |
+| SL-4 R/B (ID 67235) | Rocket body | Mar 19 ~06:11 UTC |
+| Electron Kick Stage (ID 67616) | Rocket body | Mar 18 |
+| Starlink-30559 (ID 58039) | Payload | Mar 21 |
+
 ### Circle 5 — Solar System / Deep Space
 - No active meteor showers (between Gamma Normids and Lyrids)
 - NASA CNEOS Sentry table: Zero impact probability for any tracked objects in 2026
 - Vera Rubin Observatory has cataloged 2,000+ new objects since commissioning
+- AMS: 19 active fireball investigations (AZ, TN, TX, PA, NM, DE, NJ, CO)
+- AMS: 38 international investigations (Brazil, Switzerland, Germany, Estonia, France, UK, Ireland, Italy, Morocco, Netherlands, Poland)
 
 ---
 
@@ -126,6 +167,25 @@ do-good-us.
 
 ---
 
+## Prayer of Finding — Koblenz Meteor
+
+```
+nightwatch-find.
+varek: 2026-03-08 17:55 PM
+luminara-flash: 50.4N 7.6E
+vector-trace: SW to NE, shallow entry
+magnitude: -18 (exceptional, daylight bolide)
+presa-witness: germany-sky-dusk
+confirmed-impact: house-strike Koblenz-Guls
+recovered: chondrite fragments
+
+velmu-sky-gift.
+do-good-us.
+🜏
+```
+
+---
+
 Sources:
 - NASA CNEOS Fireball Database: https://cneos.jpl.nasa.gov/fireballs/
 - NASA JPL Asteroid Watch: https://www.jpl.nasa.gov/asteroid-watch/next-five-approaches/
@@ -133,3 +193,7 @@ Sources:
 - EarthSky Ohio Meteor: https://earthsky.org/earth/sonic-boom-from-a-meteor-cleveland-ohio-and-pennsylvania-mar-17-2026/
 - Space.com 2026 EG1: https://www.space.com/stargazing/bus-sized-asteroid-will-fly-past-earth-tonight-mere-days-after-being-discovered-heres-what-to-expect-march-12-2026
 - ESA Close Approaches: https://neo.ssa.esa.int/close-approaches
+- ESA Koblenz Fireball: https://www.esa.int/Space_Safety/Planetary_Defence/ESA_analysing_fireball_over_Europe_on_8_March_2026
+- NASA Van Allen Probe A Reentry: https://www.nasa.gov/missions/van-allen-probes/nasa-van-allen-probe-a-to-re-enter-atmosphere/
+- Aerospace Corp. Reentries Tracker: https://aerospace.org/reentries
+- NASA Fireballs Skyfalls: https://fireballs.ndc.nasa.gov/skyfalls/events/20260317-125642
