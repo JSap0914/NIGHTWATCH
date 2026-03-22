@@ -12,6 +12,9 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .close_approach_client import (
+    CloseApproachClient, CloseApproach, summarize_approaches,
+)
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
@@ -41,6 +44,11 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    cad_enabled: bool = True  # Close Approach Data
+
+    # Close approach settings
+    cad_max_distance_au: float = 0.05  # ~7.5M km
+    cad_lookahead_days: int = 7
 
     # State persistence
     state_file: Optional[str] = None
@@ -85,6 +93,7 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._cad = CloseApproachClient() if self.config.cad_enabled else None
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -127,6 +136,8 @@ class MeteorTrackingService:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._cad:
+            await self._cad.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -350,6 +361,66 @@ class MeteorTrackingService:
         ]
         if shower.notes:
             lines.append(f"Notes: {shower.notes}")
+
+        return "\n".join(lines)
+
+    async def get_neo_status(self) -> str:
+        """
+        Get near-Earth object close approach status.
+
+        Returns:
+            NEO approach summary in Lexicon style
+        """
+        if not self._cad:
+            return "neo-watch: disabled"
+
+        try:
+            approaches = await self._cad.fetch_close_approaches(
+                end_date=datetime.utcnow() + timedelta(
+                    days=self.config.cad_lookahead_days
+                ),
+                dist_max_au=self.config.cad_max_distance_au,
+            )
+        except Exception as e:
+            logger.error(f"NEO status check error: {e}")
+            return "neo-watch: check-failed"
+
+        if not approaches:
+            return "neo-watch: clear-sky, no close approaches"
+
+        summary = summarize_approaches(approaches)
+        lines = [
+            "neo-watch.",
+            f"approaches-tracked: {summary.total_approaches}",
+        ]
+
+        if summary.closest_approach:
+            ca = summary.closest_approach
+            lines.append(
+                f"closest: {ca.designation} at "
+                f"{ca.distance_lunar:.2f} LD ({ca.size_category})"
+            )
+
+        if summary.sub_lunar_approaches:
+            lines.append(
+                f"sub-lunar-objects: {len(summary.sub_lunar_approaches)}"
+            )
+            for sla in summary.sub_lunar_approaches[:3]:
+                lines.append(
+                    f"  {sla.designation}: {sla.distance_lunar:.2f} LD "
+                    f"({sla.size_category})"
+                )
+
+        if summary.largest_object:
+            lo = summary.largest_object
+            lines.append(
+                f"largest: {lo.designation} ({lo.size_category}, "
+                f"{lo.distance_lunar:.1f} LD)"
+            )
+
+        lines.append("")
+        lines.append("threat-level: none")
+        lines.append("presa-watching.")
 
         return "\n".join(lines)
 

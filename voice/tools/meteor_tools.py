@@ -76,6 +76,14 @@ METEOR_TOOLS: List[Tool] = [
         category=ToolCategory.METEOR,
         parameters=[]
     ),
+
+    Tool(
+        name="get_neo_status",
+        description="Get near-Earth object close approach status. Shows asteroids and comets "
+                    "passing near Earth this week, including distance, size, and threat level.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
 ]
 
 
@@ -130,6 +138,8 @@ class MeteorToolHandler:
             return await self._check_for_fireballs()
         elif tool_name == "get_active_watch_windows":
             return await self._get_active_watch_windows()
+        elif tool_name == "get_neo_status":
+            return await self._get_neo_status()
         else:
             return f"Unknown meteor tool: {tool_name}"
 
@@ -244,3 +254,29 @@ class MeteorToolHandler:
             return response
 
         return f"{len(windows)} active watch windows covering {windows[0].location_name} and other locations."
+
+    async def _get_neo_status(self) -> str:
+        """Handle get_neo_status tool."""
+        status = await self.service.get_neo_status()
+
+        # Parse for voice output
+        lines = status.split('\n')
+        parts = []
+        for line in lines:
+            if "approaches-tracked:" in line:
+                count = line.split(":")[1].strip()
+                parts.append(f"{count} near-Earth objects approaching this week")
+            elif "closest:" in line:
+                info = line.split("closest:")[1].strip()
+                parts.append(f"Closest approach: {info}")
+            elif "sub-lunar-objects:" in line:
+                count = line.split(":")[1].strip()
+                parts.append(f"{count} objects passing closer than the Moon")
+            elif "threat-level:" in line:
+                level = line.split(":")[1].strip()
+                parts.append(f"Threat level: {level}")
+
+        if not parts:
+            return status
+
+        return ". ".join(parts) + "."
