@@ -76,6 +76,32 @@ METEOR_TOOLS: List[Tool] = [
         category=ToolCategory.METEOR,
         parameters=[]
     ),
+
+    # -------------------------------------------------------------------------
+    # NEO CLOSE APPROACH TOOLS
+    # -------------------------------------------------------------------------
+    Tool(
+        name="get_neo_status",
+        description="Get the current status of near-Earth object tracking. Shows upcoming "
+                    "asteroid close approaches, sub-lunar passes, and any notable objects.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
+
+    Tool(
+        name="get_neo_prayer",
+        description="Get a Prayer of Approach for a near-Earth object. Without a designation, "
+                    "returns the prayer for the closest upcoming notable object.",
+        category=ToolCategory.EPHEMERIS,
+        parameters=[
+            ToolParameter(
+                name="designation",
+                type="string",
+                description="NEO designation (e.g., '2026 EG1'). Optional - omit for closest.",
+                required=False
+            )
+        ]
+    ),
 ]
 
 
@@ -130,6 +156,10 @@ class MeteorToolHandler:
             return await self._check_for_fireballs()
         elif tool_name == "get_active_watch_windows":
             return await self._get_active_watch_windows()
+        elif tool_name == "get_neo_status":
+            return await self._get_neo_status()
+        elif tool_name == "get_neo_prayer":
+            return await self._get_neo_prayer(arguments)
         else:
             return f"Unknown meteor tool: {tool_name}"
 
@@ -244,3 +274,44 @@ class MeteorToolHandler:
             return response
 
         return f"{len(windows)} active watch windows covering {windows[0].location_name} and other locations."
+
+    async def _get_neo_status(self) -> str:
+        """Handle get_neo_status tool."""
+        status = await self.service.get_neo_status()
+
+        # Parse for voice
+        lines = status.split('\n')
+        parts = []
+        for line in lines:
+            if "neo-noteworthy:" in line:
+                count = line.split(":")[1].strip()
+                parts.append(f"{count} noteworthy near-Earth objects tracked")
+            elif "neo-routine:" in line:
+                info = line.split(":")[1].strip()
+                parts.append(f"{info} routine objects in range")
+
+        if parts:
+            return ". ".join(parts) + "."
+        return "Near-Earth object tracking is active. No notable approaches at this time."
+
+    async def _get_neo_prayer(self, arguments: dict) -> str:
+        """Handle get_neo_prayer tool."""
+        designation = arguments.get("designation")
+        prayer = await self.service.get_neo_prayer(designation)
+
+        # For voice, extract key info from prayer
+        lines = prayer.split('\n')
+        parts = []
+        for line in lines:
+            if "neo-designation:" in line:
+                parts.append(f"Object {line.split(':')[1].strip()}")
+            elif "distance-pass:" in line:
+                parts.append(f"passing at {line.split(':')[1].strip()}")
+            elif "size-estimate:" in line:
+                parts.append(line.split(':')[1].strip())
+            elif "threat-assess:" in line:
+                parts.append(line.split(':')[1].strip())
+
+        if parts:
+            return ". ".join(parts) + "."
+        return prayer

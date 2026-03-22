@@ -171,19 +171,45 @@ class MeteorTrackingService:
                 await asyncio.sleep(60)  # Back off on error
 
     async def _check_for_fireballs(self):
-        """Check for new fireballs in active watch windows."""
+        """Check for new fireballs from both CNEOS and AMS in active watch windows."""
         active_windows = self._watch_manager.get_active_windows()
         if not active_windows:
             return
 
-        # Fetch recent fireballs
+        # Fetch recent fireballs from both sources
         fireballs = []
         if self._cneos:
-            cneos_fireballs = await self._cneos.fetch_fireballs(
-                start_date=datetime.utcnow() - timedelta(days=1),
-                end_date=datetime.utcnow()
-            )
-            fireballs.extend(cneos_fireballs)
+            try:
+                cneos_fireballs = await self._cneos.fetch_fireballs(
+                    start_date=datetime.utcnow() - timedelta(days=1),
+                    end_date=datetime.utcnow()
+                )
+                fireballs.extend(cneos_fireballs)
+                logger.debug(f"CNEOS returned {len(cneos_fireballs)} fireballs")
+            except Exception as e:
+                logger.error(f"CNEOS fetch failed: {e}")
+
+        if self._ams:
+            try:
+                ams_fireballs = await self._ams.fetch_fireballs(
+                    start_date=datetime.utcnow() - timedelta(days=1),
+                    end_date=datetime.utcnow()
+                )
+                # Convert AMS fireballs to standard Fireball format for processing
+                for ams_fb in ams_fireballs:
+                    fb = Fireball(
+                        date=ams_fb.date,
+                        latitude=ams_fb.latitude,
+                        longitude=ams_fb.longitude,
+                        altitude_km=None,
+                        velocity_km_s=None,
+                        total_radiated_energy_j=None,
+                        calculated_total_impact_energy_kt=None
+                    )
+                    fireballs.append(fb)
+                logger.debug(f"AMS returned {len(ams_fireballs)} fireballs")
+            except Exception as e:
+                logger.error(f"AMS fetch failed: {e}")
 
         self._watch_manager.last_check = datetime.now()
         self._watch_manager.save_state()
