@@ -51,6 +51,7 @@ __all__ = [
     "AlertConfig",
     "PowerConfig",
     "EnclosureConfig",
+    "MeteorConfig",
     "load_config",
     "get_config_paths",
 ]
@@ -782,6 +783,57 @@ class EnclosureConfig(BaseModel):
     )
 
 
+class MeteorConfig(BaseModel):
+    """Meteor tracking service configuration.
+
+    Controls fireball monitoring, shower calendar, and Lexicon prayer alerts.
+    Uses NASA CNEOS and American Meteor Society APIs.
+    """
+
+    # Enable/disable meteor tracking
+    enabled: bool = Field(
+        default=True,
+        description="Enable meteor tracking service",
+    )
+
+    # Data sources
+    cneos_enabled: bool = Field(
+        default=True,
+        description="Enable NASA CNEOS Fireball API",
+    )
+    ams_enabled: bool = Field(
+        default=True,
+        description="Enable American Meteor Society API",
+    )
+    ams_api_key: Optional[str] = Field(
+        default=None,
+        description="AMS API key for enhanced access (optional)",
+    )
+
+    # Monitoring settings
+    poll_interval: float = Field(
+        default=3600.0,
+        ge=300.0,
+        le=86400.0,
+        description="Fireball check interval in seconds (default: 1 hour)",
+    )
+    min_magnitude: float = Field(
+        default=-4.0,
+        le=0.0,
+        description="Minimum brightness to alert on (more negative = brighter)",
+    )
+    visibility_check: bool = Field(
+        default=True,
+        description="Only alert on fireballs visible from site location",
+    )
+
+    # State persistence
+    state_file: Optional[str] = Field(
+        default="~/.nightwatch/meteor_state.json",
+        description="Path to meteor tracking state file",
+    )
+
+
 # =============================================================================
 # Master Configuration (Step 16)
 # =============================================================================
@@ -818,6 +870,9 @@ class NightwatchConfig(BaseModel):
 
     # Notifications
     alerts: AlertConfig = Field(default_factory=AlertConfig)
+
+    # Meteor tracking
+    meteor: MeteorConfig = Field(default_factory=MeteorConfig)
 
     # Logging level override
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(

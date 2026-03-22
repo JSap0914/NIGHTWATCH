@@ -27,7 +27,7 @@ import logging
 import math
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -63,7 +63,7 @@ class MountSimulator:
     def get_lst(self) -> float:
         """Calculate local sidereal time in hours."""
         # Simplified LST calculation
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         jd = 367 * now.year - int(7 * (now.year + int((now.month + 9) / 12)) / 4) + \
              int(275 * now.month / 9) + now.day + 1721013.5
         jd += (now.hour + now.minute / 60 + now.second / 3600) / 24

@@ -10,7 +10,7 @@ import asyncio
 import logging
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 
 logger = logging.getLogger("NIGHTWATCH.MeteorTracking")
@@ -129,9 +129,9 @@ class CNEOSClient:
             List of Fireball objects
         """
         if start_date is None:
-            start_date = datetime.utcnow() - timedelta(days=30)
+            start_date = datetime.now(timezone.utc) - timedelta(days=30)
         if end_date is None:
-            end_date = datetime.utcnow()
+            end_date = datetime.now(timezone.utc)
 
         params = {
             'date-min': start_date.strftime('%Y-%m-%d'),
@@ -189,7 +189,7 @@ class CNEOSClient:
             try:
                 return datetime.strptime(date_str, '%Y-%m-%d')
             except ValueError:
-                return datetime.utcnow()
+                return datetime.now(timezone.utc)
 
     def _parse_float(self, value) -> Optional[float]:
         if value is None or value == '':
@@ -258,9 +258,9 @@ class AMSClient:
             List of AMSFireball objects
         """
         if start_date is None:
-            start_date = datetime.utcnow() - timedelta(days=7)
+            start_date = datetime.now(timezone.utc) - timedelta(days=7)
         if end_date is None:
-            end_date = datetime.utcnow()
+            end_date = datetime.now(timezone.utc)
 
         params = {
             'start_date': start_date.strftime('%Y-%m-%d'),
@@ -324,7 +324,7 @@ class AMSClient:
                 return datetime.strptime(date_str, fmt)
             except ValueError:
                 continue
-        return datetime.utcnow()
+        return datetime.now(timezone.utc)
 
     def _parse_float(self, value) -> Optional[float]:
         if value is None or value == '':
@@ -339,7 +339,7 @@ async def fetch_recent_fireballs(days: int = 7) -> List[Fireball]:
     """Convenience function to fetch recent fireballs from CNEOS."""
     client = CNEOSClient()
     try:
-        start_date = datetime.utcnow() - timedelta(days=days)
+        start_date = datetime.now(timezone.utc) - timedelta(days=days)
         return await client.fetch_fireballs(start_date=start_date)
     finally:
         await client.close()

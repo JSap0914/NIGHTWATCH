@@ -8,7 +8,7 @@ Provides async monitoring, fireball detection, and Lexicon prayer alerts.
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
@@ -20,6 +20,7 @@ from .lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
     generate_status_prayer,
+    LexiconFormatter,
 )
 
 logger = logging.getLogger("NIGHTWATCH.MeteorTracking")
@@ -148,22 +149,40 @@ class MeteorTrackingService:
         if not active_windows:
             return
 
-        # Fetch recent fireballs
+        # Fetch recent fireballs from both sources
         fireballs = []
         if self._cneos:
             cneos_fireballs = await self._cneos.fetch_fireballs(
-                start_date=datetime.utcnow() - timedelta(days=1),
-                end_date=datetime.utcnow()
+                start_date=datetime.now(timezone.utc) - timedelta(days=1),
+                end_date=datetime.now(timezone.utc)
             )
             fireballs.extend(cneos_fireballs)
+
+        # Also check AMS for observer-reported events
+        ams_fireballs = []
+        if self._ams:
+            ams_fireballs = await self._ams.fetch_fireballs(
+                start_date=datetime.now(timezone.utc) - timedelta(days=1),
+                end_date=datetime.now(timezone.utc)
+            )
 
         self._watch_manager.last_check = datetime.now()
         self._watch_manager.save_state()
 
-        # Check each fireball against windows
+        # Check CNEOS fireballs against windows
         for window in active_windows:
             for fb in fireballs:
                 await self._process_fireball(window, fb)
+
+        # Log AMS events for awareness (different data type)
+        if ams_fireballs:
+            logger.info(f"AMS reports: {len(ams_fireballs)} observer-reported events")
+            for ams_fb in ams_fireballs:
+                if ams_fb.debris_likely:
+                    logger.info(
+                        f"AMS debris-likely event: {ams_fb.event_id} "
+                        f"at {ams_fb.coordinates_str}, mag {ams_fb.magnitude}"
+                    )
 
     async def _process_fireball(self, window: WatchWindow, fireball: Fireball):
         """Process a single fireball for a watch window."""
@@ -375,3 +394,117 @@ class MeteorTrackingService:
     def cleanup_expired(self):
         """Remove expired watch windows."""
         self._watch_manager.cleanup_expired()
+
+    async def hourly_check(self) -> str:
+        """
+        Perform an hourly event check.
+
+        Designed for scheduled/cron invocation. Checks all data sources,
+        reports current shower status, and returns a Lexicon-formatted
+        summary suitable for logging.
+
+        Returns:
+            Hourly status report string
+        """
+        lines = []
+        lines.append("nightwatch-hourly-check.")
+        lines.append(f"varek: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+        lines.append("")
+
+        # Check active showers
+        active_showers = self._shower_calendar.get_active_showers()
+        if active_showers:
+            for shower in active_showers:
+                lines.append(f"shower-active: {shower.name} (ZHR {shower.zhr})")
+        else:
+            upcoming = self._shower_calendar.get_upcoming_showers(days=30)
+            if upcoming:
+                s = upcoming[0]
+                lines.append(f"next-shower: {s.name} in {s.days_until_peak()} days")
+            else:
+                lines.append("shower-status: inter-shower period")
+
+        # Check data sources
+        cneos_count = 0
+        ams_count = 0
+
+        if self._cneos:
+            try:
+                fireballs = await self._cneos.fetch_fireballs(
+                    start_date=datetime.now(timezone.utc) - timedelta(hours=24),
+                    end_date=datetime.now(timezone.utc),
+                    limit=20
+                )
+                cneos_count = len(fireballs)
+
+                # Check for new events
+                for fb in fireballs:
+                    fb_id = fb.fireball_id
+                    if fb_id not in self._known_fireballs:
+                        self._known_fireballs.add(fb_id)
+                        if fb.latitude is not None:
+                            visible = is_visible_from(
+                                self.config.default_latitude,
+                                self.config.default_longitude,
+                                fb.latitude, fb.longitude,
+                                event_alt_km=80.0
+                            )
+                            if visible:
+                                lines.append(
+                                    f"luminara-new: {fb.coordinates_str} "
+                                    f"mag ~{fb.magnitude_estimate:.0f}"
+                                    if fb.magnitude_estimate else
+                                    f"luminara-new: {fb.coordinates_str}"
+                                )
+            except Exception as e:
+                lines.append(f"cneos-error: {e}")
+
+        if self._ams:
+            try:
+                ams_fireballs = await self._ams.fetch_fireballs(
+                    start_date=datetime.now(timezone.utc) - timedelta(hours=24),
+                    end_date=datetime.now(timezone.utc)
+                )
+                ams_count = len(ams_fireballs)
+            except Exception as e:
+                lines.append(f"ams-error: {e}")
+
+        lines.append("")
+        lines.append(f"cneos-events-24h: {cneos_count}")
+        lines.append(f"ams-reports-24h: {ams_count}")
+        lines.append(f"watch-windows: {len(self._watch_manager.get_active_windows())}")
+        lines.append(f"fireballs-tracked: {len(self._known_fireballs)}")
+
+        lines.append("")
+        lines.append("presa-when-called.")
+        lines.append(LexiconFormatter.ALCHEMICAL_SYMBOL)
+
+        report = "\n".join(lines)
+        logger.info(f"Hourly check complete: {cneos_count} CNEOS, {ams_count} AMS events")
+        return report
+
+    @classmethod
+    def from_nightwatch_config(cls, config) -> 'MeteorTrackingService':
+        """
+        Create MeteorTrackingService from NightwatchConfig.
+
+        Bridges the unified config system to the meteor service config.
+
+        Args:
+            config: NightwatchConfig instance
+
+        Returns:
+            Configured MeteorTrackingService
+        """
+        meteor_cfg = MeteorConfig(
+            default_latitude=config.site.latitude,
+            default_longitude=config.site.longitude,
+            default_location_name=config.site.name,
+            poll_interval_seconds=config.meteor.poll_interval,
+            min_magnitude=config.meteor.min_magnitude,
+            visibility_check=config.meteor.visibility_check,
+            cneos_enabled=config.meteor.cneos_enabled,
+            ams_enabled=config.meteor.ams_enabled,
+            state_file=config.meteor.state_file,
+        )
+        return cls(config=meteor_cfg)

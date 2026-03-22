@@ -17,7 +17,7 @@ import logging
 import random
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -938,7 +938,7 @@ class SERWriter:
         struct.pack_into('<Q', header, 162, timestamp)
 
         # DateTime_UTC (8 bytes)
-        utc_now = datetime.utcnow()
+        utc_now = datetime.now(timezone.utc)
         utc_timestamp = int(utc_now.timestamp() * 10000000) + epoch_diff
         struct.pack_into('<Q', header, 170, utc_timestamp)
 

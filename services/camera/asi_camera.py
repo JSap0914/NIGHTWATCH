@@ -15,7 +15,7 @@ Step 83: SDK wrapper import handling for graceful degradation
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Optional, List, Tuple, Any, Callable
@@ -1083,7 +1083,7 @@ class ASICamera:
                 header['CCD-TEMP'] = (temp, 'Sensor temperature in Celsius')
 
             # Timestamp
-            header['DATE-OBS'] = datetime.utcnow().isoformat()
+            header['DATE-OBS'] = datetime.now(timezone.utc).isoformat()
             header['TIMESYS'] = 'UTC'
 
             # Software
@@ -1124,7 +1124,7 @@ class ASICamera:
         headers = {
             'SIMPLE': True,
             'BITPIX': 16,
-            'DATE-OBS': datetime.utcnow().isoformat(),
+            'DATE-OBS': datetime.now(timezone.utc).isoformat(),
             'TIMESYS': 'UTC',
             'SWCREATE': 'NIGHTWATCH',
         }

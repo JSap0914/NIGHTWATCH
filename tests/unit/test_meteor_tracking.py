@@ -395,5 +395,172 @@ class TestMeteorTrackingIntegration:
         assert "do-good-us." in prayer
 
 
+class TestMeteorConfig:
+    """Test MeteorConfig integration with NightwatchConfig."""
+
+    def test_meteor_config_defaults(self):
+        """Test MeteorConfig has correct defaults."""
+        from nightwatch.config import NightwatchConfig
+        config = NightwatchConfig()
+        assert config.meteor.enabled is True
+        assert config.meteor.cneos_enabled is True
+        assert config.meteor.ams_enabled is True
+        assert config.meteor.poll_interval == 3600.0
+        assert config.meteor.min_magnitude == -4.0
+        assert config.meteor.visibility_check is True
+
+    def test_meteor_config_custom_values(self):
+        """Test MeteorConfig with custom values."""
+        from nightwatch.config import MeteorConfig
+        cfg = MeteorConfig(
+            enabled=False,
+            poll_interval=1800.0,
+            min_magnitude=-6.0,
+            cneos_enabled=True,
+            ams_enabled=False,
+        )
+        assert cfg.enabled is False
+        assert cfg.poll_interval == 1800.0
+        assert cfg.min_magnitude == -6.0
+        assert cfg.ams_enabled is False
+
+    def test_meteor_config_yaml_loading(self):
+        """Test MeteorConfig loads from YAML dict."""
+        from nightwatch.config import NightwatchConfig
+        config = NightwatchConfig(**{
+            'meteor': {
+                'enabled': True,
+                'poll_interval': 900.0,
+                'min_magnitude': -8.0,
+            }
+        })
+        assert config.meteor.poll_interval == 900.0
+        assert config.meteor.min_magnitude == -8.0
+
+
+class TestOrchestratorMeteorIntegration:
+    """Test meteor tracking integration with orchestrator."""
+
+    def test_orchestrator_has_meteor_property(self):
+        """Test orchestrator exposes meteor property."""
+        from nightwatch.config import NightwatchConfig
+        from nightwatch.orchestrator import Orchestrator
+        config = NightwatchConfig()
+        orch = Orchestrator(config)
+        assert orch.meteor is None  # No service registered yet
+
+    def test_orchestrator_has_register_meteor(self):
+        """Test orchestrator has register_meteor method."""
+        from nightwatch.config import NightwatchConfig
+        from nightwatch.orchestrator import Orchestrator
+        config = NightwatchConfig()
+        orch = Orchestrator(config)
+        assert hasattr(orch, 'register_meteor')
+
+    def test_meteor_protocol_importable(self):
+        """Test MeteorTrackingServiceProtocol is importable."""
+        from nightwatch.orchestrator import MeteorTrackingServiceProtocol
+        assert MeteorTrackingServiceProtocol is not None
+
+
+class TestMeteorServiceFactory:
+    """Test MeteorTrackingService.from_nightwatch_config factory."""
+
+    def test_from_nightwatch_config(self):
+        """Test creating service from unified config."""
+        from nightwatch.config import NightwatchConfig
+        from services.meteor_tracking.meteor_service import MeteorTrackingService
+
+        nw_config = NightwatchConfig()
+        service = MeteorTrackingService.from_nightwatch_config(nw_config)
+
+        assert service is not None
+        assert service.config.default_latitude == nw_config.site.latitude
+        assert service.config.default_longitude == nw_config.site.longitude
+        assert service.config.poll_interval_seconds == nw_config.meteor.poll_interval
+        assert service.config.min_magnitude == nw_config.meteor.min_magnitude
+
+    def test_from_nightwatch_config_custom(self):
+        """Test factory with custom config values."""
+        from nightwatch.config import NightwatchConfig
+        from services.meteor_tracking.meteor_service import MeteorTrackingService
+
+        nw_config = NightwatchConfig(**{
+            'site': {'latitude': 46.2, 'longitude': -123.8, 'name': 'Astoria'},
+            'meteor': {'poll_interval': 1800.0, 'min_magnitude': -6.0}
+        })
+        service = MeteorTrackingService.from_nightwatch_config(nw_config)
+
+        assert service.config.default_latitude == 46.2
+        assert service.config.default_longitude == -123.8
+        assert service.config.default_location_name == 'Astoria'
+        assert service.config.poll_interval_seconds == 1800.0
+
+
+class TestHourlyCheck:
+    """Test hourly check functionality."""
+
+    @pytest.mark.asyncio
+    async def test_hourly_check_returns_report(self):
+        """Test that hourly_check returns a formatted report."""
+        from services.meteor_tracking.meteor_service import (
+            MeteorTrackingService,
+            MeteorConfig,
+        )
+
+        config = MeteorConfig(
+            cneos_enabled=False,  # Disable network calls
+            ams_enabled=False,
+        )
+        service = MeteorTrackingService(config=config)
+        report = await service.hourly_check()
+
+        assert "nightwatch-hourly-check." in report
+        assert "varek:" in report
+        assert "cneos-events-24h:" in report
+        assert "ams-reports-24h:" in report
+        assert "presa-when-called." in report
+        assert "\U0001F70F" in report  # Alchemical symbol
+
+    @pytest.mark.asyncio
+    async def test_hourly_check_shower_status(self):
+        """Test that hourly check includes shower information."""
+        from services.meteor_tracking.meteor_service import (
+            MeteorTrackingService,
+            MeteorConfig,
+        )
+
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config)
+        report = await service.hourly_check()
+
+        # Should have either active shower or next shower info
+        has_shower_info = (
+            "shower-active:" in report
+            or "next-shower:" in report
+            or "shower-status:" in report
+        )
+        assert has_shower_info
+
+
+class TestDatetimeCompatibility:
+    """Test that datetime.utcnow() deprecation is fixed."""
+
+    def test_no_utcnow_in_fireball_client(self):
+        """Verify fireball_client uses timezone-aware datetime."""
+        import inspect
+        from services.meteor_tracking import fireball_client
+        source = inspect.getsource(fireball_client)
+        assert "datetime.utcnow()" not in source
+        assert "timezone.utc" in source
+
+    def test_no_utcnow_in_meteor_service(self):
+        """Verify meteor_service uses timezone-aware datetime."""
+        import inspect
+        from services.meteor_tracking import meteor_service
+        source = inspect.getsource(meteor_service)
+        assert "datetime.utcnow()" not in source
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

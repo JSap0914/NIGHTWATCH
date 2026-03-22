@@ -81,6 +81,7 @@ __all__ = [
     "QueuedCommand",
     "EventBus",
     "EventSubscription",
+    "MeteorTrackingServiceProtocol",
 ]
 
 
@@ -1021,6 +1022,38 @@ class EnclosureServiceProtocol(ServiceProtocol, Protocol):
         ...
 
 
+class MeteorTrackingServiceProtocol(ServiceProtocol, Protocol):
+    """Protocol for meteor tracking service.
+
+    Monitors fireball databases, manages watch windows, and generates
+    Lexicon prayer alerts for detected events.
+    """
+
+    async def add_watch(self, text: str) -> str:
+        """Add a watch window from natural language."""
+        ...
+
+    async def get_status(self) -> str:
+        """Get current meteor tracking status."""
+        ...
+
+    async def get_shower_info(self, shower_name: Optional[str] = None) -> str:
+        """Get meteor shower information."""
+        ...
+
+    async def check_now(self) -> str:
+        """Manually trigger a fireball check."""
+        ...
+
+    def get_active_windows(self) -> List:
+        """Get active watch windows."""
+        ...
+
+    def cleanup_expired(self):
+        """Remove expired watch windows."""
+        ...
+
+
 # =============================================================================
 # Service Status and Registry
 # =============================================================================
@@ -1480,6 +1513,11 @@ class Orchestrator:
         """Get enclosure service."""
         return self.registry.get("enclosure")
 
+    @property
+    def meteor(self) -> Optional[MeteorTrackingServiceProtocol]:
+        """Get meteor tracking service."""
+        return self.registry.get("meteor")
+
     # =========================================================================
     # Service Registration (Steps 215-226)
     # =========================================================================
@@ -1531,6 +1569,10 @@ class Orchestrator:
     def register_enclosure(self, service: EnclosureServiceProtocol, required: bool = False):
         """Register enclosure/roof service (Step 226)."""
         self.registry.register("enclosure", service, required)
+
+    def register_meteor(self, service: MeteorTrackingServiceProtocol, required: bool = False):
+        """Register meteor tracking service."""
+        self.registry.register("meteor", service, required)
 
     # =========================================================================
     # Lifecycle Management

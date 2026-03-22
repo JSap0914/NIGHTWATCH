@@ -17,7 +17,7 @@ import math
 import os
 import random
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 from aiohttp import web
 
@@ -188,7 +188,7 @@ class WeatherSimulator:
             "dewpoint_f": dewpoint_f,
             "solar_radiation_wm2": solar_rad,
             "uv_index": uv_index,
-            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
         }
 
         return data
