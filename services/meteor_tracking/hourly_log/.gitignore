@@ -1,0 +1,4 @@
+# Hourly scan JSON outputs (auto-generated, can be large)
+*.json
+# Keep markdown event reports
+!.gitignore
