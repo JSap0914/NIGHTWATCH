@@ -49,6 +49,7 @@ __all__ = [
     "GuiderConfig",
     "EncoderConfig",
     "AlertConfig",
+    "MeteorConfig",
     "PowerConfig",
     "EnclosureConfig",
     "load_config",
@@ -729,6 +730,70 @@ class PowerConfig(BaseModel):
     )
 
 
+class MeteorConfig(BaseModel):
+    """Meteor tracking configuration.
+
+    Fireball and meteor shower monitoring via NASA CNEOS and AMS data sources.
+    Integrated from services/meteor_tracking with Hopi circles search patterns.
+    """
+
+    # Enable/disable meteor tracking
+    enabled: bool = Field(
+        default=True,
+        description="Enable meteor tracking service",
+    )
+
+    # Data source polling
+    poll_interval: float = Field(
+        default=300.0,
+        ge=60.0,
+        le=7200.0,
+        description="Data source polling interval in seconds",
+    )
+    cneos_enabled: bool = Field(
+        default=True,
+        description="Enable NASA CNEOS Fireball Database",
+    )
+    ams_enabled: bool = Field(
+        default=True,
+        description="Enable American Meteor Society reports",
+    )
+
+    # Default watch location (overrides site coords for meteor watches)
+    default_lat: Optional[float] = Field(
+        default=None,
+        ge=-90.0,
+        le=90.0,
+        description="Override latitude for meteor watches (None = use site coords)",
+    )
+    default_lon: Optional[float] = Field(
+        default=None,
+        ge=-180.0,
+        le=180.0,
+        description="Override longitude for meteor watches (None = use site coords)",
+    )
+
+    # Alert thresholds
+    min_magnitude: float = Field(
+        default=-4.0,
+        ge=-30.0,
+        le=0.0,
+        description="Minimum brightness magnitude for alerts (more negative = brighter)",
+    )
+    max_distance_km: float = Field(
+        default=1000.0,
+        ge=50.0,
+        le=10000.0,
+        description="Maximum distance from watch location for alerts (km)",
+    )
+
+    # State persistence
+    state_file: str = Field(
+        default="~/.nightwatch/meteor_state.json",
+        description="Path to persistent meteor tracking state file",
+    )
+
+
 class EnclosureConfig(BaseModel):
     """Enclosure/roof configuration (Step 15).
 
@@ -815,6 +880,9 @@ class NightwatchConfig(BaseModel):
     encoder: EncoderConfig = Field(default_factory=EncoderConfig)
     enclosure: EnclosureConfig = Field(default_factory=EnclosureConfig)
     power: PowerConfig = Field(default_factory=PowerConfig)
+
+    # Meteor tracking
+    meteor: MeteorConfig = Field(default_factory=MeteorConfig)
 
     # Notifications
     alerts: AlertConfig = Field(default_factory=AlertConfig)

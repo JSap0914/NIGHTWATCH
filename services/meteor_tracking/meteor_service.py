@@ -45,6 +45,31 @@ class MeteorConfig:
     # State persistence
     state_file: Optional[str] = None
 
+    @classmethod
+    def from_nightwatch_config(cls, config) -> "MeteorConfig":
+        """Create MeteorConfig from NightwatchConfig's meteor + site sections.
+
+        Args:
+            config: A NightwatchConfig instance (or any object with .meteor and .site)
+
+        Returns:
+            MeteorConfig populated from the unified config
+        """
+        meteor = config.meteor
+        site = config.site
+
+        return cls(
+            default_latitude=meteor.default_lat if meteor.default_lat is not None else site.latitude,
+            default_longitude=meteor.default_lon if meteor.default_lon is not None else site.longitude,
+            default_location_name=site.name,
+            poll_interval_seconds=meteor.poll_interval,
+            min_magnitude=meteor.min_magnitude,
+            visibility_check=True,
+            cneos_enabled=meteor.cneos_enabled,
+            ams_enabled=meteor.ams_enabled,
+            state_file=meteor.state_file,
+        )
+
 
 @dataclass
 class MeteorAlert:

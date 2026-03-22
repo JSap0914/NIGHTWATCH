@@ -18,6 +18,7 @@ from nightwatch.config import (
     EncoderConfig,
     GuiderConfig,
     LLMConfig,
+    MeteorConfig,
     MountConfig,
     NightwatchConfig,
     PowerConfig,
@@ -171,6 +172,69 @@ class TestVoiceConfig:
         assert config.compute_type == "int8_float16"
 
 
+class TestMeteorConfig:
+    """Tests for MeteorConfig dataclass."""
+
+    def test_default_values(self) -> None:
+        """Test MeteorConfig has sensible defaults."""
+        config = MeteorConfig()
+        assert config.enabled is True
+        assert config.poll_interval == 300.0
+        assert config.cneos_enabled is True
+        assert config.ams_enabled is True
+        assert config.min_magnitude == -4.0
+        assert config.max_distance_km == 1000.0
+        assert config.default_lat is None
+        assert config.default_lon is None
+        assert config.state_file == "~/.nightwatch/meteor_state.json"
+
+    def test_poll_interval_range(self) -> None:
+        """Test poll interval validation (60-7200 seconds)."""
+        MeteorConfig(poll_interval=60.0)
+        MeteorConfig(poll_interval=7200.0)
+
+        with pytest.raises(ValueError):
+            MeteorConfig(poll_interval=59.0)
+        with pytest.raises(ValueError):
+            MeteorConfig(poll_interval=7201.0)
+
+    def test_magnitude_range(self) -> None:
+        """Test magnitude validation (-30 to 0)."""
+        MeteorConfig(min_magnitude=-30.0)
+        MeteorConfig(min_magnitude=0.0)
+        MeteorConfig(min_magnitude=-8.0)
+
+        with pytest.raises(ValueError):
+            MeteorConfig(min_magnitude=1.0)
+        with pytest.raises(ValueError):
+            MeteorConfig(min_magnitude=-31.0)
+
+    def test_max_distance_range(self) -> None:
+        """Test max distance validation (50-10000 km)."""
+        MeteorConfig(max_distance_km=50.0)
+        MeteorConfig(max_distance_km=10000.0)
+
+        with pytest.raises(ValueError):
+            MeteorConfig(max_distance_km=49.0)
+
+    def test_optional_lat_lon(self) -> None:
+        """Test optional lat/lon override accepts valid coordinates."""
+        config = MeteorConfig(default_lat=38.9, default_lon=-117.4)
+        assert config.default_lat == 38.9
+        assert config.default_lon == -117.4
+
+        # None is also valid (use site coords)
+        config = MeteorConfig(default_lat=None, default_lon=None)
+        assert config.default_lat is None
+
+    def test_lat_lon_validation(self) -> None:
+        """Test lat/lon validation when provided."""
+        with pytest.raises(ValueError):
+            MeteorConfig(default_lat=91.0)
+        with pytest.raises(ValueError):
+            MeteorConfig(default_lon=-181.0)
+
+
 class TestNightwatchConfig:
     """Tests for master NightwatchConfig class."""
 
@@ -192,6 +256,7 @@ class TestNightwatchConfig:
         assert isinstance(config.enclosure, EnclosureConfig)
         assert isinstance(config.power, PowerConfig)
         assert isinstance(config.alerts, AlertConfig)
+        assert isinstance(config.meteor, MeteorConfig)
 
     def test_partial_configuration(self) -> None:
         """Test NightwatchConfig accepts partial overrides."""
@@ -379,6 +444,121 @@ class TestEnvironmentOverrides:
         finally:
             del os.environ["NIGHTWATCH_MOUNT_HOST"]
             os.unlink(temp_path)
+
+
+class TestMeteorConfigFromYaml:
+    """Tests for meteor config loading from YAML files."""
+
+    def test_load_meteor_config_from_yaml(self) -> None:
+        """Test loading meteor config from YAML file."""
+        config_data = {
+            "meteor": {
+                "enabled": True,
+                "poll_interval": 600.0,
+                "cneos_enabled": True,
+                "ams_enabled": False,
+                "min_magnitude": -8.0,
+                "max_distance_km": 500.0,
+                "default_lat": 38.9,
+                "default_lon": -117.4,
+                "state_file": "/tmp/test_meteor_state.json",
+            },
+        }
+
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".yaml", delete=False
+        ) as f:
+            yaml.dump(config_data, f)
+            temp_path = f.name
+
+        try:
+            config = load_config(temp_path)
+            assert config.meteor.enabled is True
+            assert config.meteor.poll_interval == 600.0
+            assert config.meteor.ams_enabled is False
+            assert config.meteor.min_magnitude == -8.0
+            assert config.meteor.max_distance_km == 500.0
+            assert config.meteor.default_lat == 38.9
+            assert config.meteor.default_lon == -117.4
+            assert config.meteor.state_file == "/tmp/test_meteor_state.json"
+        finally:
+            os.unlink(temp_path)
+
+    def test_meteor_config_defaults_when_not_in_yaml(self) -> None:
+        """Test meteor config uses defaults when not specified in YAML."""
+        config_data = {
+            "site": {"latitude": 40.0},
+        }
+
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".yaml", delete=False
+        ) as f:
+            yaml.dump(config_data, f)
+            temp_path = f.name
+
+        try:
+            config = load_config(temp_path)
+            assert config.meteor.enabled is True
+            assert config.meteor.poll_interval == 300.0
+            assert config.meteor.cneos_enabled is True
+        finally:
+            os.unlink(temp_path)
+
+    def test_meteor_service_config_bridge(self) -> None:
+        """Test creating service MeteorConfig from NightwatchConfig."""
+        from services.meteor_tracking.meteor_service import MeteorConfig as ServiceMeteorConfig
+
+        config = NightwatchConfig(
+            site=SiteConfig(latitude=39.5, longitude=-117.0, name="Test Site"),
+            meteor=MeteorConfig(
+                poll_interval=600.0,
+                min_magnitude=-8.0,
+                cneos_enabled=True,
+                ams_enabled=False,
+                default_lat=None,
+                default_lon=None,
+                state_file="/tmp/test_state.json",
+            ),
+        )
+
+        service_config = ServiceMeteorConfig.from_nightwatch_config(config)
+
+        # Should inherit site coords when meteor overrides are None
+        assert service_config.default_latitude == 39.5
+        assert service_config.default_longitude == -117.0
+        assert service_config.default_location_name == "Test Site"
+        assert service_config.poll_interval_seconds == 600.0
+        assert service_config.min_magnitude == -8.0
+        assert service_config.cneos_enabled is True
+        assert service_config.ams_enabled is False
+        assert service_config.state_file == "/tmp/test_state.json"
+
+    def test_meteor_service_config_bridge_with_overrides(self) -> None:
+        """Test service config uses meteor lat/lon overrides when set."""
+        from services.meteor_tracking.meteor_service import MeteorConfig as ServiceMeteorConfig
+
+        config = NightwatchConfig(
+            site=SiteConfig(latitude=39.5, longitude=-117.0),
+            meteor=MeteorConfig(
+                default_lat=46.2,
+                default_lon=-123.8,
+            ),
+        )
+
+        service_config = ServiceMeteorConfig.from_nightwatch_config(config)
+
+        # Should use meteor overrides, not site coords
+        assert service_config.default_latitude == 46.2
+        assert service_config.default_longitude == -123.8
+
+    def test_env_override_meteor_config(self) -> None:
+        """Test environment variable overrides for meteor config."""
+        os.environ["NIGHTWATCH_METEOR_POLL_INTERVAL"] = "900.0"
+        try:
+            config = load_config()
+            assert config.meteor.poll_interval == 900.0
+        finally:
+            del os.environ["NIGHTWATCH_METEOR_POLL_INTERVAL"]
 
 
 class TestConfigIntegration:
