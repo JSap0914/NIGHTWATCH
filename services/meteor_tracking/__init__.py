@@ -38,6 +38,18 @@ from .lexicon_prayers import (
     generate_status_prayer,
     LexiconFormatter,
 )
+from .hourly_scan import (
+    HourlyScanReport,
+    ScanEvent,
+    ScanRing,
+    EventSeverity,
+    HomeBase,
+    ScanLogPersistence,
+    classify_ring,
+    classify_severity,
+    build_scan_report,
+    DEFAULT_HOME_BASES,
+)
 
 
 # Lazy imports for aiohttp-dependent modules
@@ -77,6 +89,17 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
+    # Hourly scan
+    'HourlyScanReport',
+    'ScanEvent',
+    'ScanRing',
+    'EventSeverity',
+    'HomeBase',
+    'ScanLogPersistence',
+    'classify_ring',
+    'classify_severity',
+    'build_scan_report',
+    'DEFAULT_HOME_BASES',
     # Lazy loaders
     'get_fireball_clients',
     'get_meteor_service',

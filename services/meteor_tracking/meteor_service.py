@@ -21,6 +21,18 @@ from .lexicon_prayers import (
     generate_prayer_of_watching,
     generate_status_prayer,
 )
+from .hourly_scan import (
+    HourlyScanReport,
+    ScanEvent,
+    ScanRing,
+    EventSeverity,
+    HomeBase,
+    ScanLogPersistence,
+    classify_ring,
+    classify_severity,
+    build_scan_report,
+    DEFAULT_HOME_BASES,
+)
 
 logger = logging.getLogger("NIGHTWATCH.MeteorTracking")
 
@@ -371,6 +383,108 @@ class MeteorTrackingService:
     def get_active_windows(self) -> List[WatchWindow]:
         """Get currently active watch windows."""
         return self._watch_manager.get_active_windows()
+
+    async def run_hourly_scan(
+        self,
+        home_bases: Optional[List[HomeBase]] = None,
+        lookback_days: int = 7,
+        persist: bool = True,
+        scan_log_dir: Optional[str] = None,
+    ) -> HourlyScanReport:
+        """
+        Run a complete hourly scan following the spiral pattern.
+
+        Pattern: starting coords → hopi circles → home bases → new days.
+        Fetches fresh data from CNEOS, classifies events by ring distance,
+        and optionally persists the report to disk.
+
+        Args:
+            home_bases: List of home base locations (default: Nevada, Aliso Viejo, Astoria)
+            lookback_days: How many days back to scan for events
+            persist: Whether to save the report to disk
+            scan_log_dir: Override directory for scan logs
+
+        Returns:
+            Complete HourlyScanReport
+        """
+        import time
+        start_ms = time.monotonic() * 1000
+
+        bases = home_bases or DEFAULT_HOME_BASES
+        primary = bases[0]
+
+        # Fetch fireballs from CNEOS
+        scan_events: List[ScanEvent] = []
+
+        if self._cneos:
+            fireballs = await self._cneos.fetch_fireballs(
+                start_date=datetime.utcnow() - timedelta(days=lookback_days),
+                end_date=datetime.utcnow(),
+            )
+            for fb in fireballs:
+                if fb.latitude is None or fb.longitude is None:
+                    continue
+
+                ring, dist = classify_ring(
+                    primary.latitude, primary.longitude,
+                    fb.latitude, fb.longitude,
+                )
+
+                severity = classify_severity(
+                    event_type="fireball",
+                    energy_kt=fb.calculated_total_impact_energy_kt,
+                    magnitude=fb.magnitude_estimate,
+                    distance_mi=dist,
+                )
+
+                scan_events.append(ScanEvent(
+                    event_id=fb.fireball_id,
+                    timestamp=fb.date,
+                    event_type="fireball",
+                    latitude=fb.latitude,
+                    longitude=fb.longitude,
+                    ring=ring,
+                    severity=severity,
+                    summary=f"Fireball at {fb.coordinates_str}",
+                    details=(
+                        f"Energy: {fb.calculated_total_impact_energy_kt} kt, "
+                        f"Velocity: {fb.velocity_km_s} km/s, "
+                        f"Altitude: {fb.altitude_km} km"
+                    ),
+                    source="cneos",
+                    energy_description=(
+                        f"{fb.calculated_total_impact_energy_kt} kt TNT"
+                        if fb.calculated_total_impact_energy_kt else None
+                    ),
+                    velocity_km_s=fb.velocity_km_s,
+                    distance_from_home_mi=dist,
+                ))
+
+        # Get next shower info
+        next_shower = get_next_major_shower()
+
+        report = build_scan_report(
+            events=scan_events,
+            home_base=primary,
+            next_shower_name=next_shower.name if next_shower else None,
+            next_shower_date=str(next_shower.peak_start) if next_shower else None,
+        )
+
+        elapsed_ms = time.monotonic() * 1000 - start_ms
+        report.scan_duration_ms = elapsed_ms
+
+        # Persist if requested
+        if persist:
+            persistence = ScanLogPersistence(scan_log_dir)
+            persistence.save_report(report)
+
+        logger.info(
+            f"Hourly scan complete: {report.event_count} events, "
+            f"max severity: {report.max_severity.value}, "
+            f"{elapsed_ms:.0f}ms"
+        )
+
+        return report
 
     def cleanup_expired(self):
         """Remove expired watch windows."""
