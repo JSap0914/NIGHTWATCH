@@ -5,13 +5,14 @@ NASA CNEOS and American Meteor Society APIs
 Fetches real-time and historical fireball data for meteor tracking.
 """
 
-import aiohttp
-import asyncio
 import logging
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Optional, List
+from datetime import datetime, timedelta, timezone
+from typing import Optional, List, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import aiohttp
 
 logger = logging.getLogger("NIGHTWATCH.MeteorTracking")
 
@@ -93,11 +94,13 @@ class CNEOSClient:
 
     BASE_URL = "https://ssd-api.jpl.nasa.gov/fireball.api"
 
-    def __init__(self, session: Optional[aiohttp.ClientSession] = None):
+    def __init__(self, session=None):
         self._session = session
         self._owns_session = session is None
 
-    async def _get_session(self) -> aiohttp.ClientSession:
+    async def _get_session(self):
+        import aiohttp
+
         if self._session is None:
             self._session = aiohttp.ClientSession(
                 headers={'User-Agent': 'NIGHTWATCH/1.0 (observatory-meteor-tracking)'}
@@ -129,9 +132,9 @@ class CNEOSClient:
             List of Fireball objects
         """
         if start_date is None:
-            start_date = datetime.utcnow() - timedelta(days=30)
+            start_date = datetime.now(timezone.utc) - timedelta(days=30)
         if end_date is None:
-            end_date = datetime.utcnow()
+            end_date = datetime.now(timezone.utc)
 
         params = {
             'date-min': start_date.strftime('%Y-%m-%d'),
@@ -150,7 +153,7 @@ class CNEOSClient:
                 data = await response.json()
                 return self._parse_fireballs(data)
 
-        except aiohttp.ClientError as e:
+        except Exception as e:
             logger.error(f"CNEOS API error: {e}")
             return []
 
@@ -189,7 +192,7 @@ class CNEOSClient:
             try:
                 return datetime.strptime(date_str, '%Y-%m-%d')
             except ValueError:
-                return datetime.utcnow()
+                return datetime.now(timezone.utc)
 
     def _parse_float(self, value) -> Optional[float]:
         if value is None or value == '':
@@ -220,13 +223,15 @@ class AMSClient:
     def __init__(
         self,
         api_key: Optional[str] = None,
-        session: Optional[aiohttp.ClientSession] = None
+        session=None,
     ):
         self.api_key = api_key
         self._session = session
         self._owns_session = session is None
 
-    async def _get_session(self) -> aiohttp.ClientSession:
+    async def _get_session(self):
+        import aiohttp
+
         if self._session is None:
             self._session = aiohttp.ClientSession(
                 headers={'User-Agent': 'NIGHTWATCH/1.0 (observatory-meteor-tracking)'}
@@ -258,9 +263,9 @@ class AMSClient:
             List of AMSFireball objects
         """
         if start_date is None:
-            start_date = datetime.utcnow() - timedelta(days=7)
+            start_date = datetime.now(timezone.utc) - timedelta(days=7)
         if end_date is None:
-            end_date = datetime.utcnow()
+            end_date = datetime.now(timezone.utc)
 
         params = {
             'start_date': start_date.strftime('%Y-%m-%d'),
@@ -286,7 +291,7 @@ class AMSClient:
                     logger.warning(f"AMS API returned status {response.status}")
                     return []
 
-        except aiohttp.ClientError as e:
+        except Exception as e:
             logger.error(f"AMS API error: {e}")
             return []
 
@@ -324,7 +329,7 @@ class AMSClient:
                 return datetime.strptime(date_str, fmt)
             except ValueError:
                 continue
-        return datetime.utcnow()
+        return datetime.now(timezone.utc)
 
     def _parse_float(self, value) -> Optional[float]:
         if value is None or value == '':
@@ -339,7 +344,7 @@ async def fetch_recent_fireballs(days: int = 7) -> List[Fireball]:
     """Convenience function to fetch recent fireballs from CNEOS."""
     client = CNEOSClient()
     try:
-        start_date = datetime.utcnow() - timedelta(days=days)
+        start_date = datetime.now(timezone.utc) - timedelta(days=days)
         return await client.fetch_fireballs(start_date=start_date)
     finally:
         await client.close()

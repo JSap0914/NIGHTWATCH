@@ -76,6 +76,17 @@ METEOR_TOOLS: List[Tool] = [
         category=ToolCategory.METEOR,
         parameters=[]
     ),
+
+    # -------------------------------------------------------------------------
+    # NEO (Near-Earth Object) TOOLS
+    # -------------------------------------------------------------------------
+    Tool(
+        name="get_neo_status",
+        description="Get status of near-Earth object monitoring. Shows upcoming close "
+                    "approaches, their distances, sizes, and threat assessments.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
 ]
 
 
@@ -130,6 +141,8 @@ class MeteorToolHandler:
             return await self._check_for_fireballs()
         elif tool_name == "get_active_watch_windows":
             return await self._get_active_watch_windows()
+        elif tool_name == "get_neo_status":
+            return await self._get_neo_status()
         else:
             return f"Unknown meteor tool: {tool_name}"
 
@@ -244,3 +257,17 @@ class MeteorToolHandler:
             return response
 
         return f"{len(windows)} active watch windows covering {windows[0].location_name} and other locations."
+
+    async def _get_neo_status(self) -> str:
+        """Handle get_neo_status tool."""
+        status = await self.service.get_neo_status()
+
+        # Parse for voice
+        if "disabled" in status or "No notable" in status:
+            return status
+
+        lines = status.split('\n')
+        approaches = [l.strip() for l in lines if l.strip().startswith("2")]
+        if approaches:
+            return f"Tracking {len(approaches)} near-Earth objects. Closest: {approaches[0]}."
+        return "NEO monitoring active. No close approaches at this time."

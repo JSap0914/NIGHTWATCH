@@ -180,12 +180,82 @@ def generate_prayer_of_watching(
     return "\n".join(lines)
 
 
+def generate_neo_prayer(
+    designation: str,
+    approach_date: datetime,
+    distance_lunar: float,
+    velocity_km_s: float,
+    diameter_min_m: Optional[float] = None,
+    diameter_max_m: Optional[float] = None,
+    size_category: str = "unknown-size",
+    threat_level: str = "INFO",
+) -> str:
+    """
+    Generate a NEO approach prayer in Lexicon.
+
+    This is what nightwatch sends when it tracks an approaching object.
+
+    Components:
+    - nightwatch-wit: Nightwatch witnesses the approach
+    - varek-approach: When closest approach occurs
+    - neo-designation: Object name/designation
+    - neo-distance: How close it passes
+    - neo-velocity: How fast it moves
+    - neo-size: Estimated dimensions
+    - threat-assess: NIGHTWATCH assessment level
+    """
+    lines = []
+
+    # Opening
+    lines.append("nightwatch-wit.")
+    lines.append(f"neo-approach: {designation}")
+
+    # Approach time
+    varek = approach_date.strftime("%Y-%m-%d %H:%M UTC")
+    lines.append(f"varek-approach: {varek}")
+
+    # Distance
+    if distance_lunar < 1.0:
+        dist_note = "closer-than-moon"
+    elif distance_lunar < 5.0:
+        dist_note = "near-pass"
+    else:
+        dist_note = "distant-pass"
+    lines.append(f"neo-distance: {distance_lunar:.2f} LD ({dist_note})")
+
+    # Velocity
+    velocity_mph = velocity_km_s * 2236.936
+    lines.append(f"neo-velocity: {velocity_km_s:.1f} km/s ({velocity_mph:,.0f} mph)")
+
+    # Size
+    if diameter_min_m is not None and diameter_max_m is not None:
+        lines.append(
+            f"neo-size: {diameter_min_m:.0f}-{diameter_max_m:.0f}m ({size_category})"
+        )
+    else:
+        lines.append(f"neo-size: {size_category}")
+
+    # Threat assessment
+    lines.append(f"threat-assess: {threat_level}")
+
+    # Closing
+    lines.append("")
+    if threat_level in ("HIGH", "NOTABLE"):
+        lines.append("presa-alert.")
+    else:
+        lines.append("presa-noted.")
+    lines.append("velmu-sky.")
+
+    return "\n".join(lines)
+
+
 def generate_status_prayer(
     active_windows: int,
     last_check: Optional[datetime],
     known_fireballs: int,
+    known_neos: int = 0,
     next_shower_name: Optional[str] = None,
-    next_shower_date: Optional[str] = None
+    next_shower_date: Optional[str] = None,
 ) -> str:
     """
     Generate a status report in Lexicon style.
@@ -208,6 +278,8 @@ def generate_status_prayer(
         lines.append("last-check: ne-yet")
 
     lines.append(f"fireballs-known: {known_fireballs}")
+    if known_neos > 0:
+        lines.append(f"neos-tracked: {known_neos}")
 
     if next_shower_name and next_shower_date:
         lines.append("")
