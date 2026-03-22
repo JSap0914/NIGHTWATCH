@@ -1,33 +1,44 @@
 """
 NIGHTWATCH Hourly Event Log
-Persistent log of astronomical events detected during watch sessions.
+Persistent record of sky scans, fireball detections, and NEO close approaches.
 
-Records fireballs, close approaches, shower activity, and sporadic events
-in a structured format that follows the Hopi circles outward-scan pattern.
+Each scan cycle writes an entry. Historical entries enable trend analysis
+and provide a searchable archive for NIGHTWATCH operations.
 
-Storage: JSON-lines file at ~/.nightwatch/event_log.jsonl
+presa-nightwatch. varek-log. do-good-us.
 """
 
 import json
 import logging
 from dataclasses import dataclass, field, asdict
-from datetime import datetime
+from datetime import datetime, date, timedelta
 from enum import Enum
 from pathlib import Path
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 
 logger = logging.getLogger("NIGHTWATCH.MeteorTracking")
 
 
 class EventType(Enum):
-    """Types of astronomical events NIGHTWATCH can log."""
-    FIREBALL = "fireball"
-    CLOSE_APPROACH = "close_approach"
-    SHOWER_PEAK = "shower_peak"
-    SPORADIC_METEOR = "sporadic_meteor"
-    NEO_DISCOVERY = "neo_discovery"
-    SPACE_WEATHER = "space_weather"
-    HOURLY_SCAN = "hourly_scan"
+    """Types of logged events."""
+    SCAN = "scan"                    # Routine hourly scan
+    FIREBALL = "fireball"            # Fireball detection
+    NEO_APPROACH = "neo_approach"    # NEO close approach
+    CLOSE_APPROACH = "close_approach"  # Alias for neo_approach (compat)
+    SHOWER_ACTIVE = "shower_active"  # Meteor shower peak active
+    SHOWER_PEAK = "shower_peak"      # Alias (compat)
+    HOURLY_SCAN = "hourly_scan"      # Alias for scan (compat)
+    WATCH_CREATED = "watch_created"  # New watch window
+    WATCH_EXPIRED = "watch_expired"  # Watch window expired
+    DEBRIS_SEARCH = "debris_search"  # Hopi circles search initiated
+
+
+class ScanResult(Enum):
+    """Result of an hourly scan."""
+    CLEAR = "clear"          # No events detected
+    EVENT = "event"          # One or more events found
+    ERROR = "error"          # API or connectivity error
+    SKIPPED = "skipped"      # Scan skipped (e.g., daytime)
 
 
 class ScanRing(Enum):
@@ -44,215 +55,231 @@ class ScanRing(Enum):
 
 @dataclass
 class EventLogEntry:
-    """A single event log entry."""
+    """A single entry in the NIGHTWATCH event log."""
     timestamp: str
     event_type: str
-    scan_ring: str
+    scan_result: str
     summary: str
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
-    magnitude: Optional[float] = None
-    distance_ld: Optional[float] = None
-    velocity_km_s: Optional[float] = None
+    details: Dict[str, Any] = field(default_factory=dict)
+    coordinates: Optional[Dict[str, float]] = None
+    hopi_circle: Optional[int] = None  # Which search circle this falls in (1=closest)
     source: Optional[str] = None
-    designation: Optional[str] = None
-    prayer_fragment: Optional[str] = None
-    metadata: dict = field(default_factory=dict)
-
-    def to_dict(self) -> dict:
-        """Convert to dictionary for JSON serialization."""
-        d = asdict(self)
-        # Remove None values for compact storage
-        return {k: v for k, v in d.items() if v is not None}
-
-    def to_json_line(self) -> str:
-        """Format as a single JSON line."""
-        return json.dumps(self.to_dict(), separators=(',', ':'))
 
     @classmethod
-    def from_dict(cls, data: dict) -> 'EventLogEntry':
-        """Create from dictionary."""
+    def from_scan(
+        cls,
+        result: ScanResult,
+        summary: str,
+        fireballs_found: int = 0,
+        neo_approaches: int = 0,
+        active_windows: int = 0,
+        observer_lat: float = 38.9,
+        observer_lon: float = -117.4,
+    ) -> 'EventLogEntry':
+        """Create a scan log entry."""
         return cls(
-            timestamp=data['timestamp'],
-            event_type=data['event_type'],
-            scan_ring=data['scan_ring'],
-            summary=data['summary'],
-            latitude=data.get('latitude'),
-            longitude=data.get('longitude'),
-            magnitude=data.get('magnitude'),
-            distance_ld=data.get('distance_ld'),
-            velocity_km_s=data.get('velocity_km_s'),
-            source=data.get('source'),
-            designation=data.get('designation'),
-            prayer_fragment=data.get('prayer_fragment'),
-            metadata=data.get('metadata', {}),
+            timestamp=datetime.utcnow().isoformat() + 'Z',
+            event_type=EventType.SCAN.value,
+            scan_result=result.value,
+            summary=summary,
+            details={
+                'fireballs_found': fireballs_found,
+                'neo_approaches': neo_approaches,
+                'active_windows': active_windows,
+            },
+            coordinates={'lat': observer_lat, 'lon': observer_lon},
+            source='nightwatch-scan',
+        )
+
+    @classmethod
+    def from_fireball(
+        cls,
+        fireball_id: str,
+        lat: Optional[float],
+        lon: Optional[float],
+        magnitude: Optional[float],
+        energy_kt: Optional[float],
+        velocity_km_s: Optional[float],
+        hopi_circle: Optional[int] = None,
+    ) -> 'EventLogEntry':
+        """Create a fireball event log entry."""
+        coords = None
+        if lat is not None and lon is not None:
+            coords = {'lat': lat, 'lon': lon}
+
+        return cls(
+            timestamp=datetime.utcnow().isoformat() + 'Z',
+            event_type=EventType.FIREBALL.value,
+            scan_result=ScanResult.EVENT.value,
+            summary=f"Fireball {fireball_id} detected",
+            details={
+                'fireball_id': fireball_id,
+                'magnitude': magnitude,
+                'energy_kt': energy_kt,
+                'velocity_km_s': velocity_km_s,
+            },
+            coordinates=coords,
+            hopi_circle=hopi_circle,
+            source='cneos' if not fireball_id.startswith('AMS') else 'ams',
+        )
+
+    @classmethod
+    def from_neo_approach(
+        cls,
+        designation: str,
+        distance_lunar: float,
+        distance_km: float,
+        velocity_km_s: float,
+        diameter_max_m: Optional[float],
+        approach_date: str,
+    ) -> 'EventLogEntry':
+        """Create a NEO close approach log entry."""
+        return cls(
+            timestamp=datetime.utcnow().isoformat() + 'Z',
+            event_type=EventType.NEO_APPROACH.value,
+            scan_result=ScanResult.EVENT.value,
+            summary=f"NEO {designation} at {distance_lunar:.2f} LD",
+            details={
+                'designation': designation,
+                'distance_lunar': distance_lunar,
+                'distance_km': distance_km,
+                'velocity_km_s': velocity_km_s,
+                'diameter_max_m': diameter_max_m,
+                'approach_date': approach_date,
+            },
+            source='cneos-cad',
         )
 
 
 class EventLog:
     """
-    Persistent event log for NIGHTWATCH astronomical events.
+    Persistent event log for NIGHTWATCH hourly scans.
 
-    Uses JSON-lines format for append-friendly storage.
-    Each line is a complete JSON object (one event per line).
+    Stores entries as JSON lines (one JSON object per line) for efficient
+    append-only writes and easy parsing. Files are organized by date.
 
-    File location: ~/.nightwatch/event_log.jsonl
+    Directory structure:
+        log_dir/
+            2026-03-22.jsonl
+            2026-03-23.jsonl
+            ...
     """
 
-    DEFAULT_PATH = Path.home() / ".nightwatch" / "event_log.jsonl"
+    def __init__(self, log_dir: str = "data/event_logs"):
+        self.log_dir = Path(log_dir)
+        self.log_dir.mkdir(parents=True, exist_ok=True)
 
-    def __init__(self, log_path: Optional[Path] = None):
-        self.log_path = log_path or self.DEFAULT_PATH
-        self._ensure_directory()
+    def _log_file_for_date(self, dt: Optional[datetime] = None) -> Path:
+        """Get the log file path for a given date."""
+        if dt is None:
+            dt = datetime.utcnow()
+        return self.log_dir / f"{dt.strftime('%Y-%m-%d')}.jsonl"
 
-    def _ensure_directory(self):
-        """Create parent directory if it doesn't exist."""
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
-
-    def log_event(self, entry: EventLogEntry):
-        """Append an event to the log file."""
+    def append(self, entry: EventLogEntry) -> None:
+        """Append an entry to today's log file."""
+        log_file = self._log_file_for_date()
         try:
-            with open(self.log_path, 'a') as f:
-                f.write(entry.to_json_line() + '\n')
-            logger.debug(f"Event logged: {entry.event_type} — {entry.summary}")
+            with open(log_file, 'a') as f:
+                f.write(json.dumps(asdict(entry)) + '\n')
+            logger.debug(f"Event logged: {entry.event_type} - {entry.summary}")
         except OSError as e:
             logger.error(f"Failed to write event log: {e}")
 
-    def log_fireball(
-        self,
-        lat: float,
-        lon: float,
-        magnitude: Optional[float],
-        velocity_km_s: Optional[float],
-        source: str,
-        scan_ring: ScanRing = ScanRing.GLOBAL,
-    ):
-        """Convenience method to log a fireball detection."""
-        lat_dir = "N" if lat >= 0 else "S"
-        lon_dir = "W" if lon < 0 else "E"
-        coords = f"{abs(lat):.1f}{lat_dir} {abs(lon):.1f}{lon_dir}"
-        mag_str = f"mag {magnitude:.0f}" if magnitude else "mag unknown"
+    def read_today(self) -> List[EventLogEntry]:
+        """Read all entries from today's log."""
+        return self.read_date(datetime.utcnow())
 
-        entry = EventLogEntry(
-            timestamp=datetime.utcnow().isoformat(),
-            event_type=EventType.FIREBALL.value,
-            scan_ring=scan_ring.value,
-            summary=f"Fireball at {coords} ({mag_str})",
-            latitude=lat,
-            longitude=lon,
-            magnitude=magnitude,
-            velocity_km_s=velocity_km_s,
-            source=source,
-            prayer_fragment=f"luminara-flash: {coords}",
-        )
-        self.log_event(entry)
-
-    def log_close_approach(
-        self,
-        designation: str,
-        distance_ld: float,
-        velocity_km_s: float,
-        diameter_m: Optional[float],
-        approach_date: datetime,
-    ):
-        """Convenience method to log a NEO close approach."""
-        size = f"{diameter_m:.0f}m" if diameter_m else "size-unknown"
-        entry = EventLogEntry(
-            timestamp=datetime.utcnow().isoformat(),
-            event_type=EventType.CLOSE_APPROACH.value,
-            scan_ring=ScanRing.ORBITAL.value,
-            summary=f"NEO {designation} at {distance_ld:.2f} LD ({size})",
-            distance_ld=distance_ld,
-            velocity_km_s=velocity_km_s,
-            designation=designation,
-            source="CNEOS-CAD",
-            prayer_fragment=f"neo-approach: {designation} dist {distance_ld:.2f}LD",
-            metadata={
-                "approach_date": approach_date.isoformat(),
-                "estimated_diameter_m": diameter_m,
-            },
-        )
-        self.log_event(entry)
-
-    def log_hourly_scan(
-        self,
-        location_name: str,
-        lat: float,
-        lon: float,
-        fireballs_found: int = 0,
-        approaches_found: int = 0,
-        active_showers: int = 0,
-    ):
-        """Log an hourly scan cycle completion."""
-        entry = EventLogEntry(
-            timestamp=datetime.utcnow().isoformat(),
-            event_type=EventType.HOURLY_SCAN.value,
-            scan_ring=ScanRing.HOME_BASE.value,
-            summary=(
-                f"Hourly scan from {location_name}: "
-                f"{fireballs_found} fireballs, "
-                f"{approaches_found} approaches, "
-                f"{active_showers} active showers"
-            ),
-            latitude=lat,
-            longitude=lon,
-            source="nightwatch-scanner",
-            metadata={
-                "fireballs_found": fireballs_found,
-                "approaches_found": approaches_found,
-                "active_showers": active_showers,
-            },
-        )
-        self.log_event(entry)
-
-    def get_recent_events(
-        self,
-        count: int = 50,
-        event_type: Optional[EventType] = None,
-    ) -> List[EventLogEntry]:
-        """
-        Read recent events from the log.
-
-        Args:
-            count: Maximum number of events to return
-            event_type: Filter by event type (None = all)
-
-        Returns:
-            List of recent events (newest first)
-        """
-        if not self.log_path.exists():
+    def read_date(self, dt: datetime) -> List[EventLogEntry]:
+        """Read all entries for a specific date."""
+        log_file = self._log_file_for_date(dt)
+        if not log_file.exists():
             return []
 
         entries = []
         try:
-            with open(self.log_path, 'r') as f:
+            with open(log_file, 'r') as f:
                 for line in f:
                     line = line.strip()
-                    if not line:
-                        continue
-                    try:
+                    if line:
                         data = json.loads(line)
-                        entry = EventLogEntry.from_dict(data)
-                        if event_type is None or entry.event_type == event_type.value:
-                            entries.append(entry)
-                    except (json.JSONDecodeError, KeyError):
-                        continue
-        except OSError as e:
-            logger.error(f"Failed to read event log: {e}")
+                        entries.append(EventLogEntry(**data))
+        except (OSError, json.JSONDecodeError) as e:
+            logger.error(f"Failed to read event log {log_file}: {e}")
 
-        # Return most recent entries
-        return entries[-count:][::-1]
+        return entries
 
-    def get_event_count(self) -> int:
-        """Get total number of events in the log."""
-        if not self.log_path.exists():
-            return 0
-        count = 0
-        try:
-            with open(self.log_path, 'r') as f:
-                for line in f:
-                    if line.strip():
-                        count += 1
-        except OSError:
-            pass
-        return count
+    def read_range(
+        self, start_date: datetime, end_date: datetime
+    ) -> List[EventLogEntry]:
+        """Read entries across a date range."""
+        entries = []
+        current = start_date.date()
+        end = end_date.date()
+        while current <= end:
+            dt = datetime.combine(current, datetime.min.time())
+            entries.extend(self.read_date(dt))
+            current = current + timedelta(days=1)
+        return entries
+
+    def count_events_today(self, event_type: Optional[EventType] = None) -> int:
+        """Count events logged today, optionally filtered by type."""
+        entries = self.read_today()
+        if event_type:
+            return sum(1 for e in entries if e.event_type == event_type.value)
+        return len(entries)
+
+    def get_last_scan(self) -> Optional[EventLogEntry]:
+        """Get the most recent scan entry."""
+        entries = self.read_today()
+        scans = [e for e in entries if e.event_type == EventType.SCAN.value]
+        return scans[-1] if scans else None
+
+    def get_fireballs_today(self) -> List[EventLogEntry]:
+        """Get all fireball events logged today."""
+        entries = self.read_today()
+        return [e for e in entries if e.event_type == EventType.FIREBALL.value]
+
+    def get_neo_approaches_today(self) -> List[EventLogEntry]:
+        """Get all NEO approach events logged today."""
+        entries = self.read_today()
+        return [e for e in entries if e.event_type == EventType.NEO_APPROACH.value]
+
+    def generate_daily_summary(self, dt: Optional[datetime] = None) -> str:
+        """
+        Generate a daily summary in Lexicon style.
+
+        Returns a formatted report of the day's events.
+        """
+        if dt is None:
+            dt = datetime.utcnow()
+        entries = self.read_date(dt)
+
+        if not entries:
+            return f"varek-log: {dt.strftime('%Y-%m-%d')}\nne-events. sky-quiet.\nes-presa.\n"
+
+        scans = [e for e in entries if e.event_type == EventType.SCAN.value]
+        fireballs = [e for e in entries if e.event_type == EventType.FIREBALL.value]
+        neos = [e for e in entries if e.event_type == EventType.NEO_APPROACH.value]
+
+        lines = [
+            f"varek-log: {dt.strftime('%Y-%m-%d')}",
+            f"scans-completed: {len(scans)}",
+        ]
+
+        if fireballs:
+            lines.append(f"fireballs-detected: {len(fireballs)}")
+            for fb in fireballs:
+                lines.append(f"  luminara: {fb.summary}")
+
+        if neos:
+            lines.append(f"neo-approaches: {len(neos)}")
+            for neo in neos:
+                lines.append(f"  approach: {neo.summary}")
+
+        if not fireballs and not neos:
+            lines.append("sky-quiet. ne-events.")
+
+        lines.append("")
+        lines.append("es-presa.")
+
+        return "\n".join(lines)

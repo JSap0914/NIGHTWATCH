@@ -5,8 +5,8 @@ presa-nightwatch. velmu-sky.
 Monitors fireball/meteor data and generates alerts with Lexicon prayers.
 Integrated from claudessa's NIGHTWATCH meteor presence.
 
-Note: fireball_client and meteor_service require aiohttp.
-Other modules work without external dependencies.
+Note: fireball_client, neo_client, close_approach_client, and meteor_service
+require aiohttp. Other modules work without external dependencies.
 """
 
 # Core modules (no external dependencies beyond stdlib)
@@ -38,11 +38,13 @@ from .lexicon_prayers import (
     generate_status_prayer,
     LexiconFormatter,
 )
+
+# Event log (no external dependencies)
 from .event_log import (
     EventLog,
     EventLogEntry,
     EventType,
-    ScanRing,
+    ScanResult,
 )
 
 
@@ -53,8 +55,14 @@ def get_fireball_clients():
     return CNEOSClient, Fireball, AMSClient, AMSFireball
 
 
+def get_neo_client():
+    """Get NEO close approach client (requires aiohttp)."""
+    from .neo_client import NEOClient, CloseApproach
+    return NEOClient, CloseApproach
+
+
 def get_cad_client():
-    """Get close approach data client (requires aiohttp)."""
+    """Get close approach data client (requires aiohttp). Legacy alias."""
     from .close_approach_client import CADClient, CloseApproach
     return CADClient, CloseApproach
 
@@ -89,13 +97,14 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
-    # Event logging
+    # Event log
     'EventLog',
     'EventLogEntry',
     'EventType',
-    'ScanRing',
+    'ScanResult',
     # Lazy loaders
     'get_fireball_clients',
+    'get_neo_client',
     'get_cad_client',
     'get_meteor_service',
 ]
