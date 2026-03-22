@@ -224,6 +224,16 @@ meteor:
   poll_interval: 300.0              # Seconds between fireball checks
   cneos_enabled: true               # NASA CNEOS Fireball Database
   ams_enabled: true                 # American Meteor Society reports
+  neo_enabled: true                 # NASA NEO Close Approach tracking
+  space_weather_enabled: true       # NOAA Space Weather Prediction Center
+
+  # NASA API key (get yours at https://api.nasa.gov)
+  # DEMO_KEY is rate-limited: 30 req/hr, 50 req/day
+  nasa_api_key: "DEMO_KEY"
+
+  # NEO threat level threshold for alerts
+  # Levels: ROUTINE, NOTICE, WATCH, ELEVATED, HIGH
+  neo_min_threat_level: "NOTICE"
 
   # Default watch location (uses site coords if not specified)
   # Uncomment to override site location for meteor watches:

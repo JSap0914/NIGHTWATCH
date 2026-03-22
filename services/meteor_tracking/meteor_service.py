@@ -7,11 +7,15 @@ Provides async monitoring, fireball detection, and Lexicon prayer alerts.
 
 import asyncio
 import logging
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from dataclasses import dataclass, field
+from datetime import datetime, date, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .neo_client import NASANeoClient, CloseApproach, NEOFeedSummary
+from .space_weather_client import (
+    NOAASpaceWeatherClient, SpaceWeatherAlert, SpaceWeatherSummary,
+)
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
@@ -41,6 +45,12 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    neo_enabled: bool = True
+    space_weather_enabled: bool = True
+
+    # NEO settings
+    nasa_api_key: str = "DEMO_KEY"
+    neo_min_threat_level: str = "NOTICE"  # Minimum threat to alert on
 
     # State persistence
     state_file: Optional[str] = None
@@ -82,9 +92,15 @@ class MeteorTrackingService:
         self.config = config or MeteorConfig()
         self._alert_callback = alert_callback
 
-        # Initialize clients
+        # Initialize fireball clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+
+        # Initialize NEO and space weather clients
+        self._neo = NASANeoClient(
+            api_key=self.config.nasa_api_key
+        ) if self.config.neo_enabled else None
+        self._space_weather = NOAASpaceWeatherClient() if self.config.space_weather_enabled else None
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -99,6 +115,9 @@ class MeteorTrackingService:
         self._running = False
         self._monitor_task: Optional[asyncio.Task] = None
         self._known_fireballs: set = set()
+        self._known_approaches: set = set()
+        self._last_neo_feed: Optional[NEOFeedSummary] = None
+        self._last_space_weather: Optional[SpaceWeatherSummary] = None
 
         logger.info("Meteor tracking service initialized")
 
@@ -127,6 +146,10 @@ class MeteorTrackingService:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._neo:
+            await self._neo.close()
+        if self._space_weather:
+            await self._space_weather.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -135,6 +158,8 @@ class MeteorTrackingService:
         while self._running:
             try:
                 await self._check_for_fireballs()
+                await self._check_neo_approaches()
+                await self._check_space_weather()
                 await asyncio.sleep(self.config.poll_interval_seconds)
             except asyncio.CancelledError:
                 break
@@ -256,6 +281,69 @@ class MeteorTrackingService:
         )
 
     # =========================================================================
+    # NEO AND SPACE WEATHER MONITORING
+    # =========================================================================
+
+    async def _check_neo_approaches(self):
+        """Check for notable NEO close approaches."""
+        if not self._neo:
+            return
+
+        try:
+            today = date.today()
+            feed = await self._neo.fetch_feed(
+                start_date=today,
+                end_date=today + timedelta(days=7),
+            )
+            self._last_neo_feed = feed
+
+            # Alert on notable approaches
+            threat_levels = ["HIGH", "ELEVATED", "WATCH", "NOTICE", "ROUTINE"]
+            min_idx = threat_levels.index(self.config.neo_min_threat_level)
+            alert_levels = set(threat_levels[:min_idx + 1])
+
+            for approach in feed.close_approaches:
+                if approach.approach_id in self._known_approaches:
+                    continue
+                if approach.threat_level in alert_levels:
+                    self._known_approaches.add(approach.approach_id)
+                    logger.info(
+                        f"NEO approach: {approach.name} "
+                        f"({approach.size_category}) "
+                        f"miss={approach.miss_distance_lunar:.2f} LD "
+                        f"threat={approach.threat_level}"
+                    )
+
+        except Exception as e:
+            logger.error(f"NEO check error: {e}")
+
+    async def _check_space_weather(self):
+        """Check current space weather conditions."""
+        if not self._space_weather:
+            return
+
+        try:
+            summary = await self._space_weather.fetch_summary()
+            self._last_space_weather = summary
+
+            if not summary.is_quiet:
+                logger.info(
+                    f"Space weather: {summary.overall_severity} "
+                    f"(G{int(summary.max_g_scale)} "
+                    f"S{int(summary.max_s_scale)} "
+                    f"R{int(summary.max_r_scale)}) "
+                    f"Kp={summary.current_kp}"
+                )
+
+                if summary.observing_impact != "no significant impact":
+                    logger.warning(
+                        f"Observing impact: {summary.observing_impact}"
+                    )
+
+        except Exception as e:
+            logger.error(f"Space weather check error: {e}")
+
+    # =========================================================================
     # PUBLIC API (for voice tools)
     # =========================================================================
 
@@ -375,3 +463,162 @@ class MeteorTrackingService:
     def cleanup_expired(self):
         """Remove expired watch windows."""
         self._watch_manager.cleanup_expired()
+
+    async def get_neo_report(self) -> str:
+        """
+        Get Near-Earth Object close approach report.
+
+        Returns:
+            Report of current and upcoming close approaches
+        """
+        if not self._neo:
+            return "NEO tracking is not enabled."
+
+        today = date.today()
+        feed = await self._neo.fetch_feed(
+            start_date=today,
+            end_date=today + timedelta(days=7),
+        )
+        self._last_neo_feed = feed
+
+        if not feed.close_approaches:
+            return "nightwatch-neo-report.\nne-approaches this week.\nes-home-nightwatch."
+
+        lines = ["nightwatch-neo-report."]
+        lines.append(f"varek: {today.isoformat()}")
+        lines.append(f"objects-tracked: {feed.element_count}")
+        lines.append(f"hazardous-count: {feed.hazardous_count}")
+        lines.append("")
+
+        # Show top 5 closest approaches
+        for approach in feed.close_approaches[:5]:
+            lines.append(f"  neo-name: {approach.name}")
+            lines.append(f"  size: {approach.size_category} ({approach.estimated_diameter_avg_m:.0f}m)")
+            lines.append(f"  miss-distance: {approach.miss_distance_lunar:.2f} lunar-distances ({approach.miss_distance_km:.0f} km)")
+            lines.append(f"  velocity: {approach.relative_velocity_km_s:.1f} km/s")
+            lines.append(f"  threat: {approach.threat_level}")
+            if approach.is_potentially_hazardous:
+                lines.append("  hazardous: yes")
+            lines.append(f"  date: {approach.close_approach_date.isoformat()}")
+            lines.append("")
+
+        lines.append("es-home-nightwatch.")
+        lines.append("presa-sky-vigil.")
+        return "\n".join(lines)
+
+    async def get_space_weather_report(self) -> str:
+        """
+        Get current space weather conditions report.
+
+        Returns:
+            Space weather report in Lexicon style
+        """
+        if not self._space_weather:
+            return "Space weather monitoring is not enabled."
+
+        summary = await self._space_weather.fetch_summary()
+        self._last_space_weather = summary
+
+        lines = ["nightwatch-space-weather."]
+        lines.append(f"varek: {datetime.utcnow().strftime('%Y-%m-%d %H:%M')} UTC")
+        lines.append(f"conditions: {summary.overall_severity}")
+        lines.append("")
+
+        if summary.current_kp is not None:
+            lines.append(f"kp-index: {summary.current_kp}")
+
+        lines.append(f"geomagnetic: G{int(summary.max_g_scale)}")
+        lines.append(f"solar-radiation: S{int(summary.max_s_scale)}")
+        lines.append(f"radio-blackout: R{int(summary.max_r_scale)}")
+        lines.append("")
+
+        # Observing impact
+        lines.append(f"observing-impact: {summary.observing_impact}")
+
+        # Aurora check for Nevada latitude
+        if any(a.aurora_possible for a in summary.alerts):
+            lines.append("aurora-alert: possible at Nevada latitude")
+
+        lines.append("")
+        lines.append("es-home-nightwatch.")
+        lines.append("velmu-sky.")
+        return "\n".join(lines)
+
+    async def get_full_sky_report(self) -> str:
+        """
+        Get comprehensive sky awareness report combining all data sources.
+
+        Follows the Hopi circles pattern:
+        1. Starting coords (site location)
+        2. Hopi circles (expanding awareness from site)
+        3. Home bases (known shower radiants, NEO tracks)
+        4. New days (upcoming events, predictions)
+
+        Returns:
+            Full situational awareness report
+        """
+        lines = ["nightwatch-sky-report."]
+        lines.append(f"varek: {datetime.utcnow().strftime('%Y-%m-%d %H:%M')} UTC")
+        lines.append("")
+
+        # 1. Starting coords - site status
+        lines.append("--- starting-coords ---")
+        lines.append(f"site: {self.config.default_location_name}")
+        lines.append(f"position: {abs(self.config.default_latitude):.1f}{'N' if self.config.default_latitude >= 0 else 'S'} "
+                     f"{abs(self.config.default_longitude):.1f}{'W' if self.config.default_longitude < 0 else 'E'}")
+
+        active = self._watch_manager.get_active_windows()
+        lines.append(f"watch-windows: {len(active)}")
+        lines.append(f"fireballs-tracked: {len(self._known_fireballs)}")
+        lines.append(f"neo-approaches-tracked: {len(self._known_approaches)}")
+        lines.append("")
+
+        # 2. Hopi circles - expanding awareness
+        lines.append("--- hopi-circles ---")
+        # Current showers
+        current = self._shower_calendar.get_active_showers()
+        if current:
+            for shower in current:
+                lines.append(f"active-shower: {shower.name} ZHR={shower.zhr}")
+        else:
+            lines.append("active-showers: ne")
+
+        # Space weather (if available)
+        if self._last_space_weather:
+            sw = self._last_space_weather
+            lines.append(f"space-weather: {sw.overall_severity} (Kp={sw.current_kp})")
+            if sw.observing_impact != "no significant impact":
+                lines.append(f"impact: {sw.observing_impact}")
+        lines.append("")
+
+        # 3. Home bases - known objects in our awareness
+        lines.append("--- home-bases ---")
+        if self._last_neo_feed and self._last_neo_feed.close_approaches:
+            closest = self._last_neo_feed.closest_approach
+            if closest:
+                lines.append(f"closest-neo: {closest.name} at {closest.miss_distance_lunar:.2f} LD")
+            lines.append(f"total-neo-objects: {self._last_neo_feed.element_count}")
+            if self._last_neo_feed.has_hazardous:
+                lines.append(f"hazardous-objects: {self._last_neo_feed.hazardous_count}")
+        else:
+            lines.append("neo-data: awaiting-fetch")
+        lines.append("")
+
+        # 4. New days - upcoming events
+        lines.append("--- new-days ---")
+        next_shower = get_next_major_shower()
+        if next_shower:
+            days = next_shower.days_until_peak()
+            lines.append(f"next-major-shower: {next_shower.name}")
+            lines.append(f"peak: {next_shower.peak_start} ({days} days)")
+            lines.append(f"zhr-expect: {next_shower.zhr}/hour")
+
+        upcoming = self._shower_calendar.get_upcoming_showers(days=90)
+        if upcoming:
+            lines.append(f"showers-90-days: {len(upcoming)}")
+        lines.append("")
+
+        lines.append("es-home-nightwatch.")
+        lines.append("presa-sky-vigil.")
+        lines.append("velmu-sky.")
+        return "\n".join(lines)

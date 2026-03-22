@@ -47,6 +47,18 @@ def get_fireball_clients():
     return CNEOSClient, Fireball, AMSClient, AMSFireball
 
 
+def get_neo_client():
+    """Get NEO close approach client (requires aiohttp)."""
+    from .neo_client import NASANeoClient, CloseApproach, NEOFeedSummary
+    return NASANeoClient, CloseApproach, NEOFeedSummary
+
+
+def get_space_weather_client():
+    """Get NOAA space weather client (requires aiohttp)."""
+    from .space_weather_client import NOAASpaceWeatherClient, SpaceWeatherAlert, SpaceWeatherSummary
+    return NOAASpaceWeatherClient, SpaceWeatherAlert, SpaceWeatherSummary
+
+
 def get_meteor_service():
     """Get meteor tracking service (requires aiohttp)."""
     from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
@@ -79,5 +91,7 @@ __all__ = [
     'LexiconFormatter',
     # Lazy loaders
     'get_fireball_clients',
+    'get_neo_client',
+    'get_space_weather_client',
     'get_meteor_service',
 ]
