@@ -40,11 +40,27 @@ from .lexicon_prayers import (
 )
 
 
+# Hourly scanner (no external dependencies beyond stdlib)
+from .hourly_scanner import (
+    HourlyScanner,
+    HourlyScanResult,
+    ScanEvent,
+    ScanLocation,
+    CircleScanResult,
+)
+
+
 # Lazy imports for aiohttp-dependent modules
 def get_fireball_clients():
     """Get fireball API clients (requires aiohttp)."""
     from .fireball_client import CNEOSClient, Fireball, AMSClient, AMSFireball
     return CNEOSClient, Fireball, AMSClient, AMSFireball
+
+
+def get_cad_client():
+    """Get close approach data client (requires aiohttp)."""
+    from .cad_client import CADClient, CloseApproach, estimate_diameter_from_h
+    return CADClient, CloseApproach, estimate_diameter_from_h
 
 
 def get_meteor_service():
@@ -77,7 +93,14 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
+    # Hourly scanner
+    'HourlyScanner',
+    'HourlyScanResult',
+    'ScanEvent',
+    'ScanLocation',
+    'CircleScanResult',
     # Lazy loaders
     'get_fireball_clients',
+    'get_cad_client',
     'get_meteor_service',
 ]

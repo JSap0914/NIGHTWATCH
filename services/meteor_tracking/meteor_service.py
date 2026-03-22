@@ -12,10 +12,12 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .cad_client import CADClient, CloseApproach
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
 from .watch_manager import WatchManager, WatchWindow, WatchIntensity
+from .hourly_scanner import HourlyScanner, HourlyScanResult
 from .lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
@@ -41,6 +43,12 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    cad_enabled: bool = True
+    cad_dist_max_au: float = 0.05  # ~7.5M km, about 20 lunar distances
+
+    # Hourly scanner settings
+    hourly_scan_enabled: bool = True
+    scan_log_dir: Optional[str] = None
 
     # State persistence
     state_file: Optional[str] = None
@@ -85,6 +93,14 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._cad = CADClient() if self.config.cad_enabled else None
+
+        # Initialize hourly scanner
+        self._scanner = HourlyScanner(
+            observatory_lat=self.config.default_latitude,
+            observatory_lon=self.config.default_longitude,
+            log_dir=self.config.scan_log_dir,
+        ) if self.config.hourly_scan_enabled else None
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -127,6 +143,8 @@ class MeteorTrackingService:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._cad:
+            await self._cad.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -371,6 +389,75 @@ class MeteorTrackingService:
     def get_active_windows(self) -> List[WatchWindow]:
         """Get currently active watch windows."""
         return self._watch_manager.get_active_windows()
+
+    async def run_hourly_scan(self) -> Optional[str]:
+        """
+        Run an hourly scan using hopi circles pattern.
+
+        Queries all enabled data sources and produces a structured
+        event log sorted by expanding circles from the observatory.
+
+        Returns:
+            Scan summary log entry, or None if scanner disabled
+        """
+        if not self._scanner:
+            return "Hourly scanner not enabled."
+
+        # Fetch data from all enabled sources
+        fireballs = []
+        close_approaches = []
+
+        if self._cneos:
+            try:
+                cneos_data = await self._cneos.fetch_fireballs(
+                    start_date=datetime.utcnow() - timedelta(days=1),
+                    end_date=datetime.utcnow(),
+                )
+                fireballs.extend(cneos_data)
+            except Exception as e:
+                logger.error(f"CNEOS fetch error during scan: {e}")
+
+        if self._cad:
+            try:
+                cad_data = await self._cad.fetch_close_approaches(
+                    date_min=datetime.utcnow() - timedelta(days=1),
+                    date_max=datetime.utcnow() + timedelta(days=1),
+                    dist_max_au=self.config.cad_dist_max_au,
+                )
+                close_approaches.extend(cad_data)
+            except Exception as e:
+                logger.error(f"CAD fetch error during scan: {e}")
+
+        # Run the scan
+        result = await self._scanner.run_scan(
+            fireballs=fireballs,
+            close_approaches=close_approaches,
+        )
+
+        return result.to_log_entry()
+
+    async def get_close_approaches(self, days: int = 7) -> str:
+        """
+        Get upcoming close approaches.
+
+        Returns:
+            Formatted list of approaching NEOs
+        """
+        if not self._cad:
+            return "Close approach tracking not enabled."
+
+        approaches = await self._cad.fetch_this_week(
+            dist_max_au=self.config.cad_dist_max_au,
+        )
+
+        if not approaches:
+            return "No close approaches within tracking range this week."
+
+        lines = [f"Close approaches (next {days} days):"]
+        for ca in approaches[:10]:
+            lines.append(f"  {ca.summary}")
+
+        return "\n".join(lines)
 
     def cleanup_expired(self):
         """Remove expired watch windows."""
