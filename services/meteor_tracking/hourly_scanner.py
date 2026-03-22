@@ -1,664 +1,464 @@
 """
 NIGHTWATCH Hourly Event Scanner
-Systematic sweep of federal event sources following the navigation pattern:
+Systematic sky event monitoring following the Hopi circles pattern.
 
-    starting_coords → hopi_circles → home_bases → new_days
+Scan pattern:
+    Starting coords → Hopi circles → Home bases → New days
 
-Each hourly scan:
-1. Begins at starting coordinates (observatory home)
-2. Generates Hopi circle waypoints for the current sweep position
-3. Queries federal sources (CNEOS, NOAA SWPC, AMS, NEO CAD)
-4. Marks waypoints along outward-going circles with findings
-5. Checks home bases periodically
-6. Advances to next position for the next hour's scan
-7. Records everything to the event journal
+Each hourly scan checks:
+1. CNEOS fireball database for recent bolide events
+2. JPL CAD API for near-Earth object close approaches
+3. Active meteor shower status
+4. Visibility from all home base locations
 
-presa-nightwatch. velmu-sky. do-good-us.
+Results are structured as expanding awareness circles from the
+primary observation site outward.
 """
 
 import asyncio
 import logging
-import math
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Optional, List, Dict, Any, Tuple
+from typing import Optional, List, Dict, Tuple
 
-from .hopi_circles import (
-    generate_hopi_circles,
-    generate_waypoints_on_circle,
-    haversine_miles,
-    SearchPattern,
-)
-from .event_journal import (
-    EventJournal,
-    JournalEntry,
-    NavigationState,
-    SourceResult,
-    WaypointMark,
-    ScanSource,
-)
+from .fireball_client import CNEOSClient, Fireball
+from .close_approach_client import CADClient, CloseApproach
+from .shower_calendar import ShowerCalendar, MeteorShower
+from .trajectory import is_visible_from, get_visibility_radius_km
+from .hopi_circles import generate_hopi_circles, generate_waypoints_on_circle, SearchPattern
 from .lexicon_prayers import LexiconFormatter
 
-logger = logging.getLogger("NIGHTWATCH.MeteorTracking")
-
-
-# =============================================================================
-# Default scan configuration
-# =============================================================================
-
-# Nevada dark sky site - starting coordinates
-DEFAULT_STARTING_LAT = 39.5
-DEFAULT_STARTING_LON = -117.0
-DEFAULT_STARTING_NAME = "Nevada"
-
-# Hopi circle parameters for hourly scan sweep
-SCAN_INITIAL_RADIUS_MI = 5.0      # Start close (5 mile inner ring)
-SCAN_EXPANSION_FACTOR = 1.618     # Golden ratio expansion
-SCAN_MAX_RADIUS_MI = 500.0        # Continental-scale outer limit
-SCAN_NUM_CIRCLES = 8              # 8 concentric rings
-SCAN_WAYPOINTS_PER_CIRCLE = 8     # 8 cardinal/intercardinal points
-
-# Federal API endpoints
-CNEOS_FIREBALL_URL = "https://ssd-api.jpl.nasa.gov/fireball.api"
-NEO_CAD_URL = "https://ssd-api.jpl.nasa.gov/cad.api"
-NOAA_SWPC_URL = "https://services.swpc.noaa.gov/json/notifications.json"
-AMS_EVENTS_URL = "https://www.amsmeteors.org/members/imo_view/api/get_events"
+logger = logging.getLogger("NIGHTWATCH.HourlyScanner")
 
 
 @dataclass
-class ScanConfig:
-    """Configuration for the hourly event scanner."""
-    starting_lat: float = DEFAULT_STARTING_LAT
-    starting_lon: float = DEFAULT_STARTING_LON
-    starting_name: str = DEFAULT_STARTING_NAME
+class HomeBase:
+    """An observation location monitored by NIGHTWATCH."""
+    name: str
+    latitude: float
+    longitude: float
+    timezone: str = "America/Los_Angeles"
 
-    initial_radius_miles: float = SCAN_INITIAL_RADIUS_MI
-    expansion_factor: float = SCAN_EXPANSION_FACTOR
-    max_radius_miles: float = SCAN_MAX_RADIUS_MI
-    num_circles: int = SCAN_NUM_CIRCLES
-    waypoints_per_circle: int = SCAN_WAYPOINTS_PER_CIRCLE
+    @property
+    def coordinates_str(self) -> str:
+        fmt = LexiconFormatter()
+        return fmt.format_coordinates(self.latitude, self.longitude)
 
-    # Source toggles
-    cneos_enabled: bool = True
-    ams_enabled: bool = True
-    noaa_enabled: bool = True
-    neo_cad_enabled: bool = True
 
-    # Journal directory
-    journal_dir: Optional[str] = None
+# Default home bases matching watch_manager.py locations
+DEFAULT_HOME_BASES = [
+    HomeBase("Nevada", 39.5, -117.0, "America/Los_Angeles"),
+    HomeBase("Aliso Viejo", 33.5676, -117.7256, "America/Los_Angeles"),
+    HomeBase("Astoria", 46.1879, -123.8313, "America/Los_Angeles"),
+    HomeBase("Phoenix", 33.4484, -112.0740, "America/Phoenix"),
+    HomeBase("Las Vegas", 36.1699, -115.1398, "America/Los_Angeles"),
+]
 
-    # Home bases (reference locations checked periodically)
-    home_bases: Optional[List[Dict[str, Any]]] = None
+
+@dataclass
+class CircleScanResult:
+    """Result from scanning a single Hopi circle ring."""
+    circle_number: int
+    circle_name: str
+    radius_miles: float
+    fireballs: List[Fireball] = field(default_factory=list)
+    close_approaches: List[CloseApproach] = field(default_factory=list)
+    active_showers: List[MeteorShower] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
+
+    @property
+    def has_events(self) -> bool:
+        return bool(self.fireballs or self.close_approaches or self.active_showers)
+
+    @property
+    def event_count(self) -> int:
+        return len(self.fireballs) + len(self.close_approaches) + len(self.active_showers)
+
+
+@dataclass
+class ScanResult:
+    """Complete result of an hourly scan."""
+    scan_time: datetime
+    primary_location: HomeBase
+    circles: List[CircleScanResult]
+    home_base_visibility: Dict[str, List[str]]  # base_name -> list of visible event summaries
+    upcoming_marks: List[str]  # Notable dates/events ahead
+    prayer: str  # Lexicon-formatted scan prayer
+
+    @property
+    def total_events(self) -> int:
+        return sum(c.event_count for c in self.circles)
+
+    @property
+    def has_alerts(self) -> bool:
+        """Check if any close approaches have alert-level threat."""
+        for circle in self.circles:
+            for ca in circle.close_approaches:
+                if ca.threat_level == "alert":
+                    return True
+        return False
 
 
 class HourlyEventScanner:
     """
-    Systematic hourly sweep of federal event sources.
+    Systematic hourly sky event scanner for NIGHTWATCH.
 
-    Navigation pattern follows:
-        starting_coords → hopi_circles → home_bases → new_days
+    Follows the expanding Hopi circles search pattern:
+    - Circle 1 (Inner, 10mi): Local sky conditions, sporadic activity
+    - Circle 2 (Regional, 50mi): CNEOS fireballs visible from site
+    - Circle 3 (Home Bases, 200mi): Events visible from any home base
+    - Circle 4 (Extended, 500mi): All regional fireball events
+    - Circle 5 (New Days, global): Close approaches, upcoming showers
 
-    Starting Coords:
-        Observatory home position. Each scan begins its context from here,
-        calculating distances and bearings relative to home.
-
-    Hopi Circles:
-        Expanding concentric rings swept one waypoint per hour. Over the
-        course of a day (24 scans), the scanner works its way outward from
-        the inner ring, marking findings at each waypoint.
-
-    Home Bases:
-        Reference locations (Nevada, Aliso Viejo, Astoria) checked at the
-        completion of each ring. Findings near home bases get priority.
-
-    New Days:
-        After 24 scans, the day counter advances. The scanner continues
-        expanding outward or resets to inner rings for fresh sweeps.
+    Each circle expands awareness outward from the starting coordinates.
     """
 
-    def __init__(self, config: Optional[ScanConfig] = None):
-        self.config = config or ScanConfig()
-        self._journal = EventJournal(journal_dir=self.config.journal_dir)
-        self._fmt = LexiconFormatter()
+    # Scan circle definitions (name, radius_miles, fireball_visibility_km)
+    CIRCLES = [
+        ("inner-sky", 10, 50),
+        ("regional", 50, 200),
+        ("home-bases", 200, 800),
+        ("extended", 500, 2000),
+        ("new-days", 0, None),  # Global scope, no distance filter
+    ]
 
-        # Generate the scan pattern
-        self._pattern = generate_hopi_circles(
-            center_lat=self.config.starting_lat,
-            center_lon=self.config.starting_lon,
-            initial_radius_miles=self.config.initial_radius_miles,
-            expansion_factor=self.config.expansion_factor,
-            max_radius_miles=self.config.max_radius_miles,
-            num_circles=self.config.num_circles,
-        )
+    def __init__(
+        self,
+        primary_location: Optional[HomeBase] = None,
+        home_bases: Optional[List[HomeBase]] = None,
+        cneos_client: Optional[CNEOSClient] = None,
+        cad_client: Optional[CADClient] = None,
+    ):
+        self.primary = primary_location or DEFAULT_HOME_BASES[0]
+        self.home_bases = home_bases or DEFAULT_HOME_BASES
+        self._cneos = cneos_client
+        self._cad = cad_client
+        self._owns_clients = cneos_client is None or cad_client is None
+        self._shower_calendar = ShowerCalendar()
+        self._last_scan: Optional[ScanResult] = None
+        self._scan_count = 0
 
-        # Pre-generate all waypoints for all circles
-        self._circle_waypoints: List[List[Tuple[float, float]]] = []
-        for circle in self._pattern.circles:
-            waypoints = generate_waypoints_on_circle(
-                center_lat=circle.center_lat,
-                center_lon=circle.center_lon,
-                radius_miles=circle.radius_miles,
-                num_points=self.config.waypoints_per_circle,
-            )
-            self._circle_waypoints.append(waypoints)
+    async def _ensure_clients(self):
+        """Lazily initialize API clients."""
+        if self._cneos is None:
+            self._cneos = CNEOSClient()
+        if self._cad is None:
+            self._cad = CADClient()
+
+    async def close(self):
+        """Clean up API clients."""
+        if self._owns_clients:
+            if self._cneos:
+                await self._cneos.close()
+            if self._cad:
+                await self._cad.close()
+
+    async def scan(self) -> ScanResult:
+        """
+        Perform a full hourly scan.
+
+        Returns a ScanResult with events organized by Hopi circles,
+        visibility from home bases, and upcoming event marks.
+        """
+        await self._ensure_clients()
+        scan_time = datetime.utcnow()
+        self._scan_count += 1
 
         logger.info(
-            f"HourlyEventScanner initialized: {len(self._pattern.circles)} circles, "
-            f"{self.config.starting_name} ({self.config.starting_lat}, {self.config.starting_lon})"
+            f"Hourly scan #{self._scan_count} from "
+            f"{self.primary.name} ({self.primary.coordinates_str})"
         )
 
-    # =========================================================================
-    # Navigation State Management
-    # =========================================================================
-
-    def get_or_init_navigation(self) -> NavigationState:
-        """Get current navigation state or initialize a new one."""
-        state = self._journal.load_navigation_state()
-        if state is None:
-            state = self._journal.initialize_navigation(
-                starting_lat=self.config.starting_lat,
-                starting_lon=self.config.starting_lon,
-                starting_name=self.config.starting_name,
-                home_bases=self.config.home_bases,
-            )
-        return state
-
-    def get_current_waypoint(self, state: NavigationState) -> Optional[Tuple[float, float]]:
-        """Get the GPS coordinates of the current scan waypoint."""
-        ci = state.current_circle_index
-        wi = state.current_waypoint_index
-
-        if ci >= len(self._circle_waypoints):
-            # Wrapped past all circles - reset to innermost
-            ci = ci % len(self._circle_waypoints)
-
-        if wi >= len(self._circle_waypoints[ci]):
-            wi = 0
-
-        return self._circle_waypoints[ci][wi]
-
-    def get_current_bearing(self, state: NavigationState) -> float:
-        """Get bearing (degrees from north) of current waypoint from center."""
-        wi = state.current_waypoint_index % self.config.waypoints_per_circle
-        return (360.0 / self.config.waypoints_per_circle) * wi
-
-    def get_current_radius(self, state: NavigationState) -> float:
-        """Get radius in miles of current circle."""
-        ci = state.current_circle_index % len(self._pattern.circles)
-        return self._pattern.circles[ci].radius_miles
-
-    # =========================================================================
-    # Federal Source Queries (sync wrappers - actual HTTP in fireball_client)
-    # =========================================================================
-
-    async def query_cneos(self, lookback_hours: int = 24) -> SourceResult:
-        """Query NASA CNEOS Fireball API for recent events."""
-        now = datetime.utcnow()
-        start = now - timedelta(hours=lookback_hours)
-
-        try:
-            from .fireball_client import CNEOSClient
-            client = CNEOSClient()
-            try:
-                fireballs = await client.fetch_fireballs(
-                    start_date=start,
-                    end_date=now,
-                )
-                events = []
-                for fb in fireballs:
-                    events.append({
-                        "date": fb.date.isoformat(),
-                        "lat": fb.latitude,
-                        "lon": fb.longitude,
-                        "alt_km": fb.altitude_km,
-                        "velocity_km_s": fb.velocity_km_s,
-                        "energy_j": fb.total_radiated_energy_j,
-                        "impact_energy_kt": fb.calculated_total_impact_energy_kt,
-                        "magnitude_est": fb.magnitude_estimate,
-                        "coords_str": fb.coordinates_str,
-                    })
-                return SourceResult(
-                    source=ScanSource.CNEOS.value,
-                    queried_at=now.isoformat(),
-                    success=True,
-                    event_count=len(events),
-                    events=events,
-                )
-            finally:
-                await client.close()
-        except Exception as e:
-            logger.error(f"CNEOS query failed: {e}")
-            return SourceResult(
-                source=ScanSource.CNEOS.value,
-                queried_at=now.isoformat(),
-                success=False,
-                event_count=0,
-                error=str(e),
-            )
-
-    async def query_ams(self, lookback_days: int = 7) -> SourceResult:
-        """Query American Meteor Society for recent fireball reports."""
-        now = datetime.utcnow()
-        start = now - timedelta(days=lookback_days)
-
-        try:
-            from .fireball_client import AMSClient
-            client = AMSClient()
-            try:
-                fireballs = await client.fetch_fireballs(
-                    start_date=start,
-                    end_date=now,
-                )
-                events = []
-                for fb in fireballs:
-                    events.append({
-                        "event_id": fb.event_id,
-                        "date": fb.date.isoformat(),
-                        "lat": fb.latitude,
-                        "lon": fb.longitude,
-                        "magnitude": fb.magnitude,
-                        "duration_s": fb.duration_seconds,
-                        "num_reports": fb.num_reports,
-                        "direction": fb.direction,
-                        "terminal_flash": fb.terminal_flash,
-                        "fragmentation": fb.fragmentation,
-                        "sound_reported": fb.sound_reported,
-                        "debris_likely": fb.debris_likely,
-                        "coords_str": fb.coordinates_str,
-                    })
-                return SourceResult(
-                    source=ScanSource.AMS.value,
-                    queried_at=now.isoformat(),
-                    success=True,
-                    event_count=len(events),
-                    events=events,
-                )
-            finally:
-                await client.close()
-        except Exception as e:
-            logger.error(f"AMS query failed: {e}")
-            return SourceResult(
-                source=ScanSource.AMS.value,
-                queried_at=now.isoformat(),
-                success=False,
-                event_count=0,
-                error=str(e),
-            )
-
-    def query_historic_fallback(self) -> SourceResult:
-        """
-        When no live events are found, trace a notable historic event.
-
-        Returns the Chelyabinsk superbolide (2013-02-15) as the canonical
-        reference event - the largest atmospheric entry since Tunguska.
-        """
-        now = datetime.utcnow()
-
-        chelyabinsk = {
-            "event_name": "Chelyabinsk Superbolide",
-            "date": "2013-02-15T03:20:26Z",
-            "lat": 54.8,
-            "lon": 61.1,
-            "alt_km_entry": 97.1,
-            "alt_km_peak": 29.7,
-            "alt_km_terminal": 12.0,
-            "velocity_km_s": 19.16,
-            "energy_kt": 440.0,
-            "energy_j": 1.8e15,
-            "magnitude_est": -28.0,
-            "diameter_m": 20.0,
-            "mass_tonnes": 12000,
-            "trajectory": {
-                "entry_direction": "E",
-                "travel_direction": "W",
-                "entry_angle_deg": 18.3,
-                "azimuth_deg": 283.0,
-            },
-            "debris_field": {
-                "center_lat": 54.95,
-                "center_lon": 60.38,
-                "radius_km": 30.0,
-                "lake_chebarkul_lat": 54.965,
-                "lake_chebarkul_lon": 60.325,
-            },
-            "effects": {
-                "injuries": 1491,
-                "buildings_damaged": 7200,
-                "shockwave_radius_km": 120,
-                "windows_broken": "thousands",
-            },
-            "notes": (
-                "Largest atmospheric entry since 1908 Tunguska event. "
-                "Detected by US government sensors, infrasound stations worldwide. "
-                "Main mass (654 kg) recovered from Lake Chebarkul Oct 2013."
-            ),
-            "coords_str": "54.8N 61.1E",
-        }
-
-        return SourceResult(
-            source=ScanSource.HISTORIC.value,
-            queried_at=now.isoformat(),
-            success=True,
-            event_count=1,
-            events=[chelyabinsk],
-            notes="No live events found. Traced Chelyabinsk superbolide as reference.",
+        # Fetch all data concurrently
+        fireballs, approaches, active_showers, upcoming_showers = await asyncio.gather(
+            self._fetch_fireballs(),
+            self._fetch_approaches(),
+            self._get_active_showers(),
+            self._get_upcoming_showers(),
+            return_exceptions=True,
         )
 
-    # =========================================================================
-    # Waypoint Marking
-    # =========================================================================
+        # Handle errors gracefully
+        if isinstance(fireballs, BaseException):
+            logger.error(f"Fireball fetch failed: {fireballs}")
+            fireballs = []
+        if isinstance(approaches, BaseException):
+            logger.error(f"Close approach fetch failed: {approaches}")
+            approaches = []
+        if isinstance(active_showers, BaseException):
+            logger.error(f"Active shower check failed: {active_showers}")
+            active_showers = []
+        if isinstance(upcoming_showers, BaseException):
+            logger.error(f"Upcoming shower check failed: {upcoming_showers}")
+            upcoming_showers = []
 
-    def mark_waypoint(
-        self,
-        state: NavigationState,
-        finding: Optional[str] = None,
-        event_id: Optional[str] = None,
-    ) -> WaypointMark:
-        """Mark the current waypoint with findings from this scan.
+        # Organize into circles
+        circles = self._organize_into_circles(fireballs, approaches, active_showers)
 
-        Creates a WaypointMark at the current position in the Hopi circle
-        sweep, recording what was found (or "clear" if nothing).
-        """
-        waypoint_coords = self.get_current_waypoint(state)
-        if waypoint_coords is None:
-            waypoint_coords = (state.starting_lat, state.starting_lon)
+        # Check visibility from home bases
+        home_visibility = self._check_home_base_visibility(fireballs, approaches)
 
-        lat, lon = waypoint_coords
-        ci = state.current_circle_index % len(self._pattern.circles)
-        wi = state.current_waypoint_index % self.config.waypoints_per_circle
+        # Build upcoming marks
+        marks = self._build_upcoming_marks(upcoming_showers, approaches)
 
-        mark = WaypointMark(
-            latitude=lat,
-            longitude=lon,
-            circle_index=ci,
-            waypoint_index=wi,
-            radius_miles=self._pattern.circles[ci].radius_miles,
-            bearing_deg=self.get_current_bearing(state),
-            marked_at=datetime.now().isoformat(),
-            finding=finding or "clear-sky",
-            event_id=event_id,
+        # Generate scan prayer
+        prayer = self._generate_scan_prayer(scan_time, circles, home_visibility, marks)
+
+        result = ScanResult(
+            scan_time=scan_time,
+            primary_location=self.primary,
+            circles=circles,
+            home_base_visibility=home_visibility,
+            upcoming_marks=marks,
+            prayer=prayer,
         )
 
-        # Record in navigation state
-        state.waypoints_marked.append(asdict(mark))
-        return mark
-
-    def check_events_near_waypoint(
-        self,
-        waypoint_lat: float,
-        waypoint_lon: float,
-        events: List[Dict[str, Any]],
-        radius_miles: float = 200.0,
-    ) -> List[Dict[str, Any]]:
-        """Find events within radius of a waypoint."""
-        nearby = []
-        for event in events:
-            elat = event.get("lat")
-            elon = event.get("lon")
-            if elat is not None and elon is not None:
-                dist = haversine_miles(waypoint_lat, waypoint_lon, elat, elon)
-                if dist <= radius_miles:
-                    event_copy = dict(event)
-                    event_copy["distance_miles"] = round(dist, 1)
-                    nearby.append(event_copy)
-        return nearby
-
-    def check_events_near_home_bases(
-        self,
-        state: NavigationState,
-        events: List[Dict[str, Any]],
-        radius_miles: float = 300.0,
-    ) -> Dict[str, List[Dict[str, Any]]]:
-        """Check which events are visible from home base locations."""
-        results = {}
-        for base in state.home_bases:
-            base_lat = base["lat"]
-            base_lon = base["lon"]
-            nearby = self.check_events_near_waypoint(
-                base_lat, base_lon, events, radius_miles
-            )
-            if nearby:
-                results[base["name"]] = nearby
-        return results
-
-    # =========================================================================
-    # Core Scan Execution
-    # =========================================================================
-
-    async def execute_hourly_scan(self) -> JournalEntry:
-        """
-        Execute a single hourly scan cycle.
-
-        Pattern: starting_coords → hopi_circles → home_bases → new_days
-
-        1. Load/initialize navigation state
-        2. Determine current waypoint on Hopi circle
-        3. Query all enabled federal sources
-        4. Check for events near current waypoint
-        5. Check for events near home bases
-        6. Mark waypoint with findings
-        7. Generate journal entry
-        8. Advance navigation for next scan
-        9. Record to journal
-        """
-        now = datetime.now()
-        scan_id = now.strftime("SCAN_%Y%m%d_%H%M%S")
-
-        # 1. Navigation state
-        state = self.get_or_init_navigation()
-        waypoint = self.get_current_waypoint(state)
-        wp_lat, wp_lon = waypoint if waypoint else (state.starting_lat, state.starting_lon)
-        bearing = self.get_current_bearing(state)
-        radius = self.get_current_radius(state)
-
+        self._last_scan = result
         logger.info(
-            f"Hourly scan {scan_id}: Day {state.scan_day}, "
-            f"Circle {state.current_circle_index + 1}/{self.config.num_circles}, "
-            f"Waypoint {state.current_waypoint_index + 1}/{self.config.waypoints_per_circle}, "
-            f"Bearing {bearing:.0f}° @ {radius:.1f}mi"
+            f"Scan complete: {result.total_events} events across "
+            f"{len(circles)} circles"
         )
 
-        # 2. Query federal sources concurrently
-        source_results: List[SourceResult] = []
-        all_events: List[Dict[str, Any]] = []
+        return result
 
-        tasks = []
-        if self.config.cneos_enabled:
-            tasks.append(("cneos", self.query_cneos()))
-        if self.config.ams_enabled:
-            tasks.append(("ams", self.query_ams()))
-
-        for name, coro in tasks:
-            try:
-                result = await coro
-                source_results.append(result)
-                if result.success:
-                    all_events.extend(result.events)
-            except Exception as e:
-                logger.error(f"Source {name} failed: {e}")
-                source_results.append(SourceResult(
-                    source=name,
-                    queried_at=now.isoformat(),
-                    success=False,
-                    event_count=0,
-                    error=str(e),
-                ))
-
-        # 3. If no events found from any source, trace a historic one
-        if not all_events:
-            historic = self.query_historic_fallback()
-            source_results.append(historic)
-            all_events.extend(historic.events)
-
-        # 4. Check events near current waypoint
-        nearby_events = self.check_events_near_waypoint(
-            wp_lat, wp_lon, all_events
+    async def _fetch_fireballs(self) -> List[Fireball]:
+        """Fetch fireballs from the last 24 hours."""
+        start = datetime.utcnow() - timedelta(hours=24)
+        return await self._cneos.fetch_fireballs(
+            start_date=start,
+            end_date=datetime.utcnow()
         )
 
-        # 5. Check events near home bases
-        home_base_events = self.check_events_near_home_bases(state, all_events)
-
-        # 6. Mark waypoint
-        finding = None
-        event_id = None
-        if nearby_events:
-            nearest = nearby_events[0]
-            finding = (
-                f"{len(nearby_events)} event(s) within range. "
-                f"Nearest: {nearest.get('coords_str', 'unknown')} "
-                f"@ {nearest.get('distance_miles', '?')}mi"
-            )
-            event_id = nearest.get("event_id") or nearest.get("date")
-        elif home_base_events:
-            bases_with = list(home_base_events.keys())
-            finding = f"Events visible from home bases: {', '.join(bases_with)}"
-
-        mark = self.mark_waypoint(state, finding=finding, event_id=event_id)
-
-        # 7. Build summary
-        summary = self._build_scan_summary(
-            state=state,
-            mark=mark,
-            source_results=source_results,
-            nearby_events=nearby_events,
-            home_base_events=home_base_events,
+    async def _fetch_approaches(self) -> List[CloseApproach]:
+        """Fetch close approaches for today and the next 7 days."""
+        return await self._cad.fetch_close_approaches(
+            date_min=datetime.utcnow(),
+            date_max=datetime.utcnow() + timedelta(days=7),
+            dist_max_au=0.05,
         )
 
-        # 8. Build journal entry
-        entry = JournalEntry(
-            scan_id=scan_id,
-            timestamp=now.isoformat(),
-            scan_type="hourly",
-            navigation=asdict(state),
-            source_results=[asdict(r) for r in source_results],
-            waypoints=[asdict(mark)],
-            summary=summary,
-            events_found=len(all_events),
-        )
+    async def _get_active_showers(self) -> List[MeteorShower]:
+        """Get currently active meteor showers."""
+        return self._shower_calendar.get_active_showers()
 
-        # 9. Advance navigation and record
-        self._journal.advance_navigation(state, self.config.waypoints_per_circle)
-        self._journal.record_scan(entry)
+    async def _get_upcoming_showers(self) -> List[MeteorShower]:
+        """Get showers peaking within 90 days."""
+        return self._shower_calendar.get_upcoming_showers(days=90)
 
-        logger.info(f"Scan complete: {entry.events_found} events, waypoint marked at {mark.coords_str}")
-        return entry
-
-    def execute_scan_sync(self) -> JournalEntry:
-        """Synchronous wrapper for execute_hourly_scan."""
-        return asyncio.run(self.execute_hourly_scan())
-
-    # =========================================================================
-    # Summary and Reporting
-    # =========================================================================
-
-    def _build_scan_summary(
+    def _organize_into_circles(
         self,
-        state: NavigationState,
-        mark: WaypointMark,
-        source_results: List[SourceResult],
-        nearby_events: List[Dict[str, Any]],
-        home_base_events: Dict[str, List[Dict[str, Any]]],
+        fireballs: List[Fireball],
+        approaches: List[CloseApproach],
+        active_showers: List[MeteorShower],
+    ) -> List[CircleScanResult]:
+        """
+        Organize events into expanding Hopi circles from primary location.
+
+        Each fireball is assigned to the innermost circle that contains it
+        based on distance from the primary observation site.
+        """
+        circles = []
+
+        for i, (name, radius_mi, vis_km) in enumerate(self.CIRCLES):
+            circle = CircleScanResult(
+                circle_number=i + 1,
+                circle_name=name,
+                radius_miles=radius_mi,
+            )
+
+            if i < 4:  # Distance-filtered circles
+                vis_km_threshold = vis_km or 0
+                for fb in fireballs:
+                    if fb.latitude is None or fb.longitude is None:
+                        continue
+                    visible = is_visible_from(
+                        self.primary.latitude, self.primary.longitude,
+                        fb.latitude, fb.longitude,
+                        event_alt_km=fb.altitude_km or 80.0,
+                        min_elevation_deg=max(1, 90 - (i * 20)),
+                    )
+                    if visible:
+                        # Check if it was already assigned to an inner circle
+                        already_assigned = any(
+                            fb in c.fireballs for c in circles
+                        )
+                        if not already_assigned:
+                            circle.fireballs.append(fb)
+
+            else:  # New Days circle — global scope
+                # All unassigned fireballs go to outer circle
+                assigned = set()
+                for c in circles:
+                    for fb in c.fireballs:
+                        assigned.add(id(fb))
+                for fb in fireballs:
+                    if id(fb) not in assigned:
+                        circle.fireballs.append(fb)
+
+                # All close approaches go to New Days circle
+                circle.close_approaches = list(approaches)
+
+                # Active showers
+                circle.active_showers = list(active_showers)
+
+            # Add context notes
+            if i == 0:
+                if active_showers:
+                    for shower in active_showers:
+                        circle.notes.append(
+                            f"Active shower: {shower.name} (ZHR {shower.zhr})"
+                        )
+                else:
+                    circle.notes.append("No major showers active — sporadic watch")
+            elif i == 2:
+                circle.notes.append(
+                    f"{len(self.home_bases)} home bases monitored"
+                )
+
+            circles.append(circle)
+
+        return circles
+
+    def _check_home_base_visibility(
+        self,
+        fireballs: List[Fireball],
+        approaches: List[CloseApproach],
+    ) -> Dict[str, List[str]]:
+        """Check which events are visible from each home base."""
+        visibility = {}
+
+        for base in self.home_bases:
+            visible_events = []
+
+            for fb in fireballs:
+                if fb.latitude is None or fb.longitude is None:
+                    continue
+                if is_visible_from(
+                    base.latitude, base.longitude,
+                    fb.latitude, fb.longitude,
+                    event_alt_km=fb.altitude_km or 80.0,
+                ):
+                    visible_events.append(
+                        f"Fireball {fb.coordinates_str} "
+                        f"(mag ~{fb.magnitude_estimate:.0f})"
+                        if fb.magnitude_estimate
+                        else f"Fireball {fb.coordinates_str}"
+                    )
+
+            # Close approaches are visible globally (space objects)
+            for ca in approaches:
+                if ca.threat_level in ("alert", "watch"):
+                    visible_events.append(ca.approach_summary)
+
+            visibility[base.name] = visible_events
+
+        return visibility
+
+    def _build_upcoming_marks(
+        self,
+        upcoming_showers: List[MeteorShower],
+        approaches: List[CloseApproach],
+    ) -> List[str]:
+        """Build list of upcoming notable dates/events."""
+        marks = []
+
+        # Upcoming showers
+        for shower in upcoming_showers[:3]:
+            days = shower.days_until_peak()
+            marks.append(
+                f"{shower.name} peak {shower.peak_start} "
+                f"(ZHR {shower.zhr}, {days}d away)"
+            )
+
+        # Notable close approaches
+        for ca in approaches:
+            if ca.threat_level in ("alert", "watch"):
+                marks.append(
+                    f"NEO {ca.designation}: {ca.dist_lunar:.2f} LD on "
+                    f"{ca.close_approach_date.strftime('%Y-%m-%d')} "
+                    f"[{ca.threat_level}]"
+                )
+
+        return marks
+
+    def _generate_scan_prayer(
+        self,
+        scan_time: datetime,
+        circles: List[CircleScanResult],
+        home_visibility: Dict[str, List[str]],
+        marks: List[str],
     ) -> str:
-        """Build human-readable scan summary in Lexicon style."""
+        """Generate Lexicon-formatted scan prayer."""
+        fmt = LexiconFormatter()
         lines = []
+
+        # Opening
         lines.append("nightwatch-scan.")
-        lines.append(f"varek: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
-        lines.append("")
-
-        # Navigation position
-        lines.append(f"scan-day: {state.scan_day}")
+        lines.append(f"varek: {scan_time.strftime('%Y-%m-%d %H:%M UTC')}")
         lines.append(
-            f"position: circle-{state.current_circle_index + 1} "
-            f"waypoint-{state.current_waypoint_index + 1} "
-            f"bearing-{mark.bearing_deg:.0f} "
-            f"radius-{mark.radius_miles:.1f}mi"
+            f"presa-from: {self.primary.name} "
+            f"({self.primary.coordinates_str})"
         )
-        lines.append(f"waypoint: {mark.coords_str}")
         lines.append("")
 
-        # Source results
-        lines.append("sources-queried:")
-        for r in source_results:
-            status = "ok" if r.success else "fail"
-            lines.append(f"  {r.source}: {status} ({r.event_count} events)")
+        # Circle results
+        for circle in circles:
+            event_count = circle.event_count
+            status = f"{event_count} events" if event_count > 0 else "clear"
+            lines.append(
+                f"circle-{circle.circle_number} ({circle.circle_name}): {status}"
+            )
+
+            for fb in circle.fireballs:
+                mag_str = f"mag ~{fb.magnitude_estimate:.0f}" if fb.magnitude_estimate else "mag ?"
+                lines.append(f"  fireball: {fb.coordinates_str} ({mag_str})")
+
+            for ca in circle.close_approaches:
+                lines.append(
+                    f"  neo: {ca.designation} {ca.dist_lunar:.2f}LD "
+                    f"[{ca.threat_level}]"
+                )
+
+            for shower in circle.active_showers:
+                lines.append(
+                    f"  shower: {shower.name} ZHR={shower.zhr}"
+                )
+
+            for note in circle.notes:
+                lines.append(f"  note: {note}")
+
+        # Home base visibility summary
         lines.append("")
+        bases_with_events = sum(
+            1 for events in home_visibility.values() if events
+        )
+        lines.append(
+            f"home-bases: {bases_with_events}/{len(self.home_bases)} "
+            f"with visible events"
+        )
 
-        # Findings at this waypoint
-        if nearby_events:
-            lines.append(f"waypoint-finding: {len(nearby_events)} events nearby")
-            for ev in nearby_events[:3]:
-                coords = ev.get("coords_str", "unknown")
-                dist = ev.get("distance_miles", "?")
-                lines.append(f"  {coords} @ {dist}mi")
-        else:
-            lines.append("waypoint-finding: clear-sky")
-
-        # Home base reports
-        if home_base_events:
+        # Upcoming marks
+        if marks:
             lines.append("")
-            lines.append("home-base-reports:")
-            for base_name, events in home_base_events.items():
-                lines.append(f"  {base_name}: {len(events)} event(s) in range")
+            lines.append("marks-ahead:")
+            for mark in marks:
+                lines.append(f"  {mark}")
 
         # Closing
         lines.append("")
         lines.append("es-home-nightwatch.")
         lines.append("presa-when-called.")
+        lines.append("velmu-sky.")
+        lines.append(fmt.ALCHEMICAL_SYMBOL)
 
         return "\n".join(lines)
 
-    def get_scan_status(self) -> str:
-        """Get current scanner status as Lexicon-formatted string."""
-        state = self.get_or_init_navigation()
-        count = self._journal.get_scan_count_today()
-        waypoint = self.get_current_waypoint(state)
-        wp_lat, wp_lon = waypoint if waypoint else (state.starting_lat, state.starting_lon)
+    @property
+    def last_scan(self) -> Optional[ScanResult]:
+        """Get the most recent scan result."""
+        return self._last_scan
 
-        lines = []
-        lines.append("nightwatch-scanner-status.")
-        lines.append(f"scan-day: {state.scan_day}")
-        lines.append(f"scans-today: {count}")
-        lines.append(f"circles-completed: {state.circles_completed}")
-        lines.append(
-            f"current-position: circle-{state.current_circle_index + 1} "
-            f"waypoint-{state.current_waypoint_index + 1}"
-        )
-        lines.append(
-            f"waypoint-coords: "
-            f"{self._fmt.format_coordinates(wp_lat, wp_lon)}"
-        )
-        lines.append(f"waypoints-marked: {len(state.waypoints_marked)}")
-        lines.append(f"home-bases-checked: {state.home_bases_checked}")
-        lines.append("")
-        lines.append("es-home-nightwatch.")
-        return "\n".join(lines)
-
-    def get_pattern_overview(self) -> str:
-        """Get overview of the full scan pattern."""
-        lines = []
-        lines.append("nightwatch-pattern-overview.")
-        lines.append(
-            f"starting-coords: "
-            f"{self._fmt.format_coordinates(self.config.starting_lat, self.config.starting_lon)} "
-            f"({self.config.starting_name})"
-        )
-        lines.append(f"total-circles: {len(self._pattern.circles)}")
-        lines.append(f"waypoints-per-circle: {self.config.waypoints_per_circle}")
-        lines.append(
-            f"total-waypoints: "
-            f"{len(self._pattern.circles) * self.config.waypoints_per_circle}"
-        )
-        lines.append("")
-
-        for i, circle in enumerate(self._pattern.circles):
-            lines.append(
-                f"  circle-{i + 1}: {circle.radius_miles:.1f}mi "
-                f"({circle.radius_km:.1f}km) "
-                f"priority-{circle.priority} "
-                f"area-{circle.area_sq_miles:.0f}sq-mi"
-            )
-
-        lines.append("")
-        lines.append(f"max-radius: {self._pattern.max_radius_miles:.1f}mi")
-        lines.append(f"total-area: {self._pattern.total_area_sq_miles:.0f}sq-mi")
-        return "\n".join(lines)
+    @property
+    def scan_count(self) -> int:
+        """Total number of scans performed."""
+        return self._scan_count

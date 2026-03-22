@@ -1,689 +1,402 @@
 """
 NIGHTWATCH Hourly Event Scanner Tests
-Tests for the navigation pattern, event journal, and waypoint marking.
-
 presa-nightwatch. velmu-test.
+
+Tests the HourlyEventScanner, ScanResult, Hopi circles organization,
+and Lexicon prayer generation for scan results.
 """
 
-import json
-import os
-import tempfile
 import pytest
+import asyncio
 from datetime import datetime, timedelta
-from dataclasses import asdict
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from services.meteor_tracking.event_journal import (
-    EventJournal,
-    JournalEntry,
-    NavigationState,
-    SourceResult,
-    WaypointMark,
-    ScanSource,
-)
+from services.meteor_tracking.fireball_client import Fireball
+from services.meteor_tracking.close_approach_client import CloseApproach, LD_KM, AU_KM
+from services.meteor_tracking.shower_calendar import MeteorShower
 from services.meteor_tracking.hourly_scanner import (
     HourlyEventScanner,
-    ScanConfig,
-    DEFAULT_STARTING_LAT,
-    DEFAULT_STARTING_LON,
-    SCAN_WAYPOINTS_PER_CIRCLE,
-)
-from services.meteor_tracking.hopi_circles import (
-    generate_hopi_circles,
-    generate_waypoints_on_circle,
-    haversine_miles,
+    ScanResult,
+    CircleScanResult,
+    HomeBase,
+    DEFAULT_HOME_BASES,
 )
 
 
-# =============================================================================
-# Event Journal Tests
-# =============================================================================
+# ─── Fixtures ───────────────────────────────────────────────────
+
+def make_fireball(lat=39.5, lon=-117.0, alt=25.0, vel=18.0, energy=1e12):
+    """Create a test fireball."""
+    return Fireball(
+        date=datetime(2026, 3, 22, 3, 15),
+        latitude=lat,
+        longitude=lon,
+        altitude_km=alt,
+        velocity_km_s=vel,
+        total_radiated_energy_j=energy,
+        calculated_total_impact_energy_kt=0.05,
+    )
 
 
-class TestEventJournal:
-    """Test event journal persistence and state management."""
+def make_close_approach(
+    designation="2024 AA1",
+    dist_ld=2.0,
+    diameter_m=20.0,
+    velocity=12.5,
+):
+    """Create a test close approach."""
+    dist_au = dist_ld * LD_KM / AU_KM
+    return CloseApproach(
+        designation=designation,
+        orbit_id="42",
+        jd_close=2460400.5,
+        close_approach_date=datetime(2026, 3, 22, 12, 0),
+        dist_au=dist_au,
+        dist_min_au=dist_au * 0.95,
+        dist_max_au=dist_au * 1.05,
+        velocity_km_s=velocity,
+        velocity_inf_km_s=velocity * 0.8,
+        absolute_magnitude=26.0,
+        estimated_diameter_m=diameter_m,
+        body="Earth",
+    )
 
-    def setup_method(self):
-        self.tmpdir = tempfile.mkdtemp()
-        self.journal = EventJournal(journal_dir=self.tmpdir)
 
-    def test_initialize_navigation(self):
-        """Test navigation state initialization."""
-        state = self.journal.initialize_navigation(
-            starting_lat=39.5,
-            starting_lon=-117.0,
-            starting_name="Nevada",
+# ─── HomeBase Tests ─────────────────────────────────────────────
+
+class TestHomeBase:
+    """Test HomeBase dataclass."""
+
+    def test_coordinates_str(self):
+        base = HomeBase("Nevada", 39.5, -117.0)
+        assert "39.5N" in base.coordinates_str
+        assert "117.0W" in base.coordinates_str
+
+    def test_southern_hemisphere(self):
+        base = HomeBase("Sydney", -33.9, 151.2)
+        assert "33.9S" in base.coordinates_str
+        assert "151.2E" in base.coordinates_str
+
+    def test_default_home_bases(self):
+        """Verify all expected home bases are defined."""
+        names = [b.name for b in DEFAULT_HOME_BASES]
+        assert "Nevada" in names
+        assert "Aliso Viejo" in names
+        assert "Astoria" in names
+        assert "Phoenix" in names
+        assert "Las Vegas" in names
+
+
+# ─── CircleScanResult Tests ─────────────────────────────────────
+
+class TestCircleScanResult:
+    """Test CircleScanResult dataclass."""
+
+    def test_empty_circle(self):
+        circle = CircleScanResult(
+            circle_number=1,
+            circle_name="inner-sky",
+            radius_miles=10,
         )
-        assert state.starting_lat == 39.5
-        assert state.starting_lon == -117.0
-        assert state.starting_name == "Nevada"
-        assert state.scan_day == 1
-        assert state.current_circle_index == 0
-        assert state.current_waypoint_index == 0
-        assert len(state.home_bases) == 3  # Default home bases
+        assert not circle.has_events
+        assert circle.event_count == 0
 
-    def test_save_and_load_navigation(self):
-        """Test state persistence round-trip."""
-        state = self.journal.initialize_navigation(39.5, -117.0, "Nevada")
-        state.current_circle_index = 2
-        state.current_waypoint_index = 5
-        state.scan_day = 3
-        self.journal.save_navigation_state(state)
-
-        # Create new journal instance to force reload
-        journal2 = EventJournal(journal_dir=self.tmpdir)
-        loaded = journal2.load_navigation_state()
-
-        assert loaded is not None
-        assert loaded.current_circle_index == 2
-        assert loaded.current_waypoint_index == 5
-        assert loaded.scan_day == 3
-        assert loaded.starting_lat == 39.5
-
-    def test_advance_navigation_within_circle(self):
-        """Test advancing waypoint index within a circle."""
-        state = self.journal.initialize_navigation(39.5, -117.0)
-        assert state.current_waypoint_index == 0
-        assert state.current_circle_index == 0
-
-        state = self.journal.advance_navigation(state, num_waypoints_per_circle=8)
-        assert state.current_waypoint_index == 1
-        assert state.current_circle_index == 0
-        assert state.total_scans_today == 1
-
-    def test_advance_navigation_completes_circle(self):
-        """Test that completing all waypoints advances to next circle."""
-        state = self.journal.initialize_navigation(39.5, -117.0)
-
-        # Advance through all 8 waypoints
-        for _ in range(8):
-            state = self.journal.advance_navigation(state, num_waypoints_per_circle=8)
-
-        assert state.current_circle_index == 1  # Moved to circle 2
-        assert state.current_waypoint_index == 0  # Reset to start
-        assert state.circles_completed == 1
-
-    def test_advance_navigation_new_day(self):
-        """Test day advancement after 24 scans."""
-        state = self.journal.initialize_navigation(39.5, -117.0)
-
-        for _ in range(24):
-            state = self.journal.advance_navigation(state, num_waypoints_per_circle=8)
-
-        assert state.scan_day == 2
-        assert state.total_scans_today == 0
-
-    def test_advance_navigation_home_base_check(self):
-        """Test that home bases get checked when circles complete."""
-        state = self.journal.initialize_navigation(39.5, -117.0)
-
-        # Complete first circle (8 waypoints)
-        for _ in range(8):
-            state = self.journal.advance_navigation(state, num_waypoints_per_circle=8)
-
-        assert state.home_bases_checked == 1
-
-    def test_record_and_read_scan(self):
-        """Test writing and reading journal entries."""
-        entry = JournalEntry(
-            scan_id="SCAN_20260321_120000",
-            timestamp="2026-03-21T12:00:00",
-            scan_type="hourly",
-            navigation={"scan_day": 1, "circle": 0},
-            source_results=[{
-                "source": "cneos",
-                "success": True,
-                "event_count": 2,
-            }],
-            waypoints=[{
-                "latitude": 39.5,
-                "longitude": -117.0,
-                "finding": "clear-sky",
-            }],
-            summary="nightwatch-scan. clear.",
-            events_found=2,
+    def test_circle_with_fireball(self):
+        circle = CircleScanResult(
+            circle_number=2,
+            circle_name="regional",
+            radius_miles=50,
+            fireballs=[make_fireball()],
         )
+        assert circle.has_events
+        assert circle.event_count == 1
 
-        self.journal.record_scan(entry)
-        entries = self.journal.get_today_entries()
-
-        assert len(entries) == 1
-        assert entries[0].scan_id == "SCAN_20260321_120000"
-        assert entries[0].events_found == 2
-
-    def test_scan_count_today(self):
-        """Test scan counting."""
-        assert self.journal.get_scan_count_today() == 0
-
-        for i in range(3):
-            entry = JournalEntry(
-                scan_id=f"SCAN_{i}",
-                timestamp=datetime.now().isoformat(),
-                scan_type="hourly",
-                navigation={},
-                source_results=[],
-                waypoints=[],
-                summary="test",
-                events_found=0,
-            )
-            self.journal.record_scan(entry)
-
-        assert self.journal.get_scan_count_today() == 3
-
-
-class TestWaypointMark:
-    """Test waypoint marking dataclass."""
-
-    def test_coords_str_north_west(self):
-        mark = WaypointMark(
-            latitude=39.5,
-            longitude=-117.0,
-            circle_index=0,
-            waypoint_index=0,
-            radius_miles=5.0,
-            bearing_deg=0.0,
-            marked_at="2026-03-21T12:00:00",
+    def test_circle_with_mixed_events(self):
+        circle = CircleScanResult(
+            circle_number=5,
+            circle_name="new-days",
+            radius_miles=0,
+            fireballs=[make_fireball()],
+            close_approaches=[make_close_approach()],
         )
-        assert "39.5000N" in mark.coords_str
-        assert "117.0000W" in mark.coords_str
+        assert circle.event_count == 2
 
-    def test_coords_str_south_east(self):
-        mark = WaypointMark(
-            latitude=-33.5,
-            longitude=151.2,
-            circle_index=1,
-            waypoint_index=3,
-            radius_miles=10.0,
-            bearing_deg=135.0,
-            marked_at="2026-03-21T12:00:00",
+
+# ─── ScanResult Tests ───────────────────────────────────────────
+
+class TestScanResult:
+    """Test ScanResult dataclass."""
+
+    def test_total_events(self):
+        circles = [
+            CircleScanResult(1, "inner", 10, fireballs=[make_fireball()]),
+            CircleScanResult(5, "new-days", 0, close_approaches=[make_close_approach()]),
+        ]
+        result = ScanResult(
+            scan_time=datetime.utcnow(),
+            primary_location=DEFAULT_HOME_BASES[0],
+            circles=circles,
+            home_base_visibility={},
+            upcoming_marks=[],
+            prayer="test-prayer",
         )
-        assert "33.5000S" in mark.coords_str
-        assert "151.2000E" in mark.coords_str
+        assert result.total_events == 2
 
-
-class TestSourceResult:
-    """Test source result dataclass."""
-
-    def test_success_result(self):
-        result = SourceResult(
-            source=ScanSource.CNEOS.value,
-            queried_at="2026-03-21T12:00:00",
-            success=True,
-            event_count=3,
-            events=[{"date": "2026-03-20", "lat": 40.0, "lon": -100.0}],
+    def test_has_alerts_with_alert(self):
+        """Test alert detection when a close approach triggers alert."""
+        # 200m object at 3 LD = alert level
+        alert_ca = make_close_approach(diameter_m=200.0, dist_ld=3.0)
+        circles = [
+            CircleScanResult(5, "new-days", 0, close_approaches=[alert_ca]),
+        ]
+        result = ScanResult(
+            scan_time=datetime.utcnow(),
+            primary_location=DEFAULT_HOME_BASES[0],
+            circles=circles,
+            home_base_visibility={},
+            upcoming_marks=[],
+            prayer="",
         )
-        assert result.source == "cneos"
-        assert result.event_count == 3
-        assert len(result.events) == 1
+        assert result.has_alerts
 
-    def test_failure_result(self):
-        result = SourceResult(
-            source=ScanSource.AMS.value,
-            queried_at="2026-03-21T12:00:00",
-            success=False,
-            event_count=0,
-            error="Connection timeout",
+    def test_has_alerts_without_alert(self):
+        """Test no alerts for info-level approaches."""
+        info_ca = make_close_approach(diameter_m=5.0, dist_ld=10.0)
+        circles = [
+            CircleScanResult(5, "new-days", 0, close_approaches=[info_ca]),
+        ]
+        result = ScanResult(
+            scan_time=datetime.utcnow(),
+            primary_location=DEFAULT_HOME_BASES[0],
+            circles=circles,
+            home_base_visibility={},
+            upcoming_marks=[],
+            prayer="",
         )
-        assert not result.success
-        assert result.error == "Connection timeout"
+        assert not result.has_alerts
 
 
-# =============================================================================
-# Hourly Event Scanner Tests
-# =============================================================================
-
+# ─── HourlyEventScanner Tests ───────────────────────────────────
 
 class TestHourlyEventScanner:
-    """Test the core hourly event scanner."""
+    """Test the HourlyEventScanner core logic."""
 
-    def setup_method(self):
-        self.tmpdir = tempfile.mkdtemp()
-        self.config = ScanConfig(
-            starting_lat=39.5,
-            starting_lon=-117.0,
-            starting_name="Nevada",
-            initial_radius_miles=5.0,
-            expansion_factor=2.0,
-            max_radius_miles=100.0,
-            num_circles=4,
-            waypoints_per_circle=8,
-            cneos_enabled=False,  # Disable live queries for tests
-            ams_enabled=False,
-            noaa_enabled=False,
-            neo_cad_enabled=False,
-            journal_dir=self.tmpdir,
+    def _make_scanner(self, fireballs=None, approaches=None):
+        """Create a scanner with mocked API clients."""
+        mock_cneos = AsyncMock()
+        mock_cneos.fetch_fireballs = AsyncMock(return_value=fireballs or [])
+        mock_cneos.close = AsyncMock()
+
+        mock_cad = AsyncMock()
+        mock_cad.fetch_close_approaches = AsyncMock(return_value=approaches or [])
+        mock_cad.close = AsyncMock()
+
+        scanner = HourlyEventScanner(
+            cneos_client=mock_cneos,
+            cad_client=mock_cad,
         )
-        self.scanner = HourlyEventScanner(config=self.config)
-
-    def test_initialization(self):
-        """Test scanner initializes with correct pattern."""
-        assert len(self.scanner._pattern.circles) == 4
-        assert len(self.scanner._circle_waypoints) == 4
-        assert len(self.scanner._circle_waypoints[0]) == 8
-
-    def test_pattern_radii(self):
-        """Test that circles expand correctly."""
-        radii = [c.radius_miles for c in self.scanner._pattern.circles]
-        assert radii[0] == 5.0
-        assert radii[1] == 10.0   # 5 * 2
-        assert radii[2] == 20.0   # 10 * 2
-        assert radii[3] == 40.0   # 20 * 2
-
-    def test_get_or_init_navigation(self):
-        """Test navigation state initialization."""
-        state = self.scanner.get_or_init_navigation()
-        assert state.starting_lat == 39.5
-        assert state.starting_lon == -117.0
-        assert state.scan_day == 1
-
-    def test_get_current_waypoint(self):
-        """Test getting GPS coords for current waypoint."""
-        state = self.scanner.get_or_init_navigation()
-        wp = self.scanner.get_current_waypoint(state)
-
-        assert wp is not None
-        lat, lon = wp
-        # First waypoint on first circle should be near starting coords
-        dist = haversine_miles(39.5, -117.0, lat, lon)
-        assert abs(dist - 5.0) < 1.0  # Within 1 mile of 5-mile radius
-
-    def test_get_current_bearing(self):
-        """Test bearing calculation for waypoints."""
-        state = self.scanner.get_or_init_navigation()
-
-        # Waypoint 0 should be at bearing 0 (north)
-        bearing = self.scanner.get_current_bearing(state)
-        assert bearing == 0.0
-
-        # Advance to waypoint 2 (should be at 90°, east)
-        state.current_waypoint_index = 2
-        bearing = self.scanner.get_current_bearing(state)
-        assert bearing == 90.0
-
-    def test_get_current_radius(self):
-        """Test radius for current circle."""
-        state = self.scanner.get_or_init_navigation()
-        assert self.scanner.get_current_radius(state) == 5.0
-
-        state.current_circle_index = 2
-        assert self.scanner.get_current_radius(state) == 20.0
-
-    def test_mark_waypoint_clear(self):
-        """Test marking a waypoint with no findings."""
-        state = self.scanner.get_or_init_navigation()
-        mark = self.scanner.mark_waypoint(state)
-
-        assert mark.circle_index == 0
-        assert mark.waypoint_index == 0
-        assert mark.finding == "clear-sky"
-        assert mark.radius_miles == 5.0
-        assert mark.bearing_deg == 0.0
-
-    def test_mark_waypoint_with_finding(self):
-        """Test marking a waypoint with event data."""
-        state = self.scanner.get_or_init_navigation()
-        mark = self.scanner.mark_waypoint(
-            state,
-            finding="Fireball detected 150mi NE",
-            event_id="FB_20260321_001",
-        )
-
-        assert "Fireball" in mark.finding
-        assert mark.event_id == "FB_20260321_001"
-        assert len(state.waypoints_marked) == 1
-
-    def test_check_events_near_waypoint(self):
-        """Test finding events within radius of waypoint."""
-        events = [
-            {"lat": 40.0, "lon": -117.5, "coords_str": "40.0N 117.5W"},
-            {"lat": 50.0, "lon": -100.0, "coords_str": "50.0N 100.0W"},
-            {"lat": 39.6, "lon": -117.1, "coords_str": "39.6N 117.1W"},
-        ]
-
-        nearby = self.scanner.check_events_near_waypoint(
-            39.5, -117.0, events, radius_miles=50.0
-        )
-
-        # First and third events are close, second is far
-        assert len(nearby) == 2
-        assert all("distance_miles" in ev for ev in nearby)
-
-    def test_check_events_near_home_bases(self):
-        """Test event proximity to home bases."""
-        state = self.scanner.get_or_init_navigation()
-        events = [
-            {"lat": 39.5, "lon": -117.0, "coords_str": "39.5N 117.0W"},  # Near Nevada
-            {"lat": 33.6, "lon": -117.7, "coords_str": "33.6N 117.7W"},  # Near Aliso Viejo
-        ]
-
-        results = self.scanner.check_events_near_home_bases(state, events)
-        assert "Nevada Home" in results
-        assert "Aliso Viejo" in results
-
-    def test_historic_fallback(self):
-        """Test Chelyabinsk historic event fallback."""
-        result = self.scanner.query_historic_fallback()
-
-        assert result.success
-        assert result.source == "historic"
-        assert result.event_count == 1
-
-        event = result.events[0]
-        assert event["event_name"] == "Chelyabinsk Superbolide"
-        assert event["lat"] == 54.8
-        assert event["lon"] == 61.1
-        assert event["energy_kt"] == 440.0
-        assert event["velocity_km_s"] == 19.16
-        assert event["diameter_m"] == 20.0
-        assert "debris_field" in event
-        assert event["debris_field"]["lake_chebarkul_lat"] == 54.965
-
-    def test_get_scan_status(self):
-        """Test status report generation."""
-        status = self.scanner.get_scan_status()
-
-        assert "nightwatch-scanner-status." in status
-        assert "scan-day:" in status
-        assert "current-position:" in status
-        assert "es-home-nightwatch." in status
-
-    def test_get_pattern_overview(self):
-        """Test pattern overview generation."""
-        overview = self.scanner.get_pattern_overview()
-
-        assert "nightwatch-pattern-overview." in overview
-        assert "starting-coords:" in overview
-        assert "39.5N" in overview
-        assert "117.0W" in overview
-        assert "total-circles: 4" in overview
-        assert "circle-1:" in overview
-        assert "circle-4:" in overview
-
-
-class TestHourlyEventScannerAsync:
-    """Test async scan execution with mocked API calls."""
-
-    def setup_method(self):
-        self.tmpdir = tempfile.mkdtemp()
-        self.config = ScanConfig(
-            starting_lat=39.5,
-            starting_lon=-117.0,
-            starting_name="Nevada",
-            initial_radius_miles=5.0,
-            expansion_factor=2.0,
-            max_radius_miles=100.0,
-            num_circles=4,
-            waypoints_per_circle=8,
-            cneos_enabled=False,
-            ams_enabled=False,
-            noaa_enabled=False,
-            neo_cad_enabled=False,
-            journal_dir=self.tmpdir,
-        )
-        self.scanner = HourlyEventScanner(config=self.config)
+        return scanner
 
     @pytest.mark.asyncio
-    async def test_execute_hourly_scan_no_live_sources(self):
-        """Test scan with all live sources disabled (historic fallback)."""
-        entry = await self.scanner.execute_hourly_scan()
+    async def test_scan_empty(self):
+        """Test scan with no events."""
+        scanner = self._make_scanner()
+        result = await scanner.scan()
 
-        assert entry.scan_id.startswith("SCAN_")
-        assert entry.scan_type == "hourly"
-        assert entry.events_found >= 1  # At least the historic fallback
-        assert len(entry.waypoints) == 1
-        assert "nightwatch-scan." in entry.summary
-
-    @pytest.mark.asyncio
-    async def test_execute_multiple_scans_advances_state(self):
-        """Test that sequential scans advance navigation."""
-        entry1 = await self.scanner.execute_hourly_scan()
-        entry2 = await self.scanner.execute_hourly_scan()
-
-        nav1 = entry1.navigation
-        nav2 = entry2.navigation
-
-        # Navigation should advance between scans - second scan records
-        # a different waypoint position than the first
-        wp1 = entry1.waypoints[0]
-        wp2 = entry2.waypoints[0]
-        assert wp1["waypoint_index"] != wp2["waypoint_index"] or wp1["circle_index"] != wp2["circle_index"]
+        assert isinstance(result, ScanResult)
+        assert result.total_events == 0
+        assert len(result.circles) == 5  # Always 5 Hopi circles
+        assert "nightwatch-scan." in result.prayer
+        assert scanner.scan_count == 1
 
     @pytest.mark.asyncio
-    async def test_scan_records_to_journal(self):
-        """Test that scans are recorded in the journal."""
-        await self.scanner.execute_hourly_scan()
-        await self.scanner.execute_hourly_scan()
+    async def test_scan_with_fireball(self):
+        """Test scan that detects a fireball near the primary site."""
+        fb = make_fireball(lat=39.6, lon=-117.1)  # Very close to Nevada
+        scanner = self._make_scanner(fireballs=[fb])
+        result = await scanner.scan()
 
-        count = self.scanner._journal.get_scan_count_today()
-        assert count == 2
+        assert result.total_events >= 1
+        # Fireball should be in an inner circle
+        inner_fbs = sum(len(c.fireballs) for c in result.circles[:4])
+        assert inner_fbs >= 1 or len(result.circles[4].fireballs) >= 1
 
     @pytest.mark.asyncio
-    async def test_scan_with_nearby_events(self):
-        """Test scan where events are near the current waypoint."""
-        # Pre-populate a fireball near Nevada
-        mock_fireball = MagicMock()
-        mock_fireball.date = datetime(2026, 3, 21, 3, 0, 0)
-        mock_fireball.latitude = 39.6
-        mock_fireball.longitude = -117.1
-        mock_fireball.altitude_km = 80.0
-        mock_fireball.velocity_km_s = 20.0
-        mock_fireball.total_radiated_energy_j = 1e12
-        mock_fireball.calculated_total_impact_energy_kt = 0.1
-        mock_fireball.magnitude_estimate = -8.0
-        mock_fireball.coordinates_str = "39.6N 117.1W"
+    async def test_scan_with_close_approach(self):
+        """Test scan that detects close approach."""
+        ca = make_close_approach(designation="2026 TEST", dist_ld=1.5)
+        scanner = self._make_scanner(approaches=[ca])
+        result = await scanner.scan()
 
-        async def mock_cneos_query(lookback_hours=24):
-            return SourceResult(
-                source="cneos",
-                queried_at=datetime.utcnow().isoformat(),
-                success=True,
-                event_count=1,
-                events=[{
-                    "date": "2026-03-21T03:00:00",
-                    "lat": 39.6,
-                    "lon": -117.1,
-                    "alt_km": 80.0,
-                    "velocity_km_s": 20.0,
-                    "magnitude_est": -8.0,
-                    "coords_str": "39.6N 117.1W",
-                }],
-            )
+        # Close approaches go to the New Days (outer) circle
+        assert len(result.circles[4].close_approaches) == 1
+        assert result.circles[4].close_approaches[0].designation == "2026 TEST"
 
-        # Enable CNEOS and mock the query
-        self.scanner.config.cneos_enabled = True
-        self.scanner.query_cneos = mock_cneos_query
+    @pytest.mark.asyncio
+    async def test_scan_with_both(self):
+        """Test scan with both fireballs and close approaches."""
+        fb = make_fireball()
+        ca = make_close_approach()
+        scanner = self._make_scanner(fireballs=[fb], approaches=[ca])
+        result = await scanner.scan()
 
-        entry = await self.scanner.execute_hourly_scan()
+        assert result.total_events >= 2
 
-        assert entry.events_found >= 1
-        # The waypoint should note nearby events
-        waypoint = entry.waypoints[0]
-        assert waypoint.get("finding") is not None
+    @pytest.mark.asyncio
+    async def test_scan_prayer_format(self):
+        """Test that scan prayer contains required Lexicon elements."""
+        fb = make_fireball()
+        ca = make_close_approach()
+        scanner = self._make_scanner(fireballs=[fb], approaches=[ca])
+        result = await scanner.scan()
 
+        prayer = result.prayer
+        assert "nightwatch-scan." in prayer
+        assert "varek:" in prayer
+        assert "presa-from: Nevada" in prayer
+        assert "circle-1" in prayer
+        assert "circle-5" in prayer
+        assert "es-home-nightwatch." in prayer
+        assert "velmu-sky." in prayer
+        assert "\U0001F70F" in prayer  # Alchemical symbol
 
-# =============================================================================
-# Navigation Pattern Integration Tests
-# =============================================================================
+    @pytest.mark.asyncio
+    async def test_scan_home_base_visibility(self):
+        """Test home base visibility checking."""
+        # Fireball near Nevada should be visible from Nevada
+        fb = make_fireball(lat=39.6, lon=-117.1)
+        scanner = self._make_scanner(fireballs=[fb])
+        result = await scanner.scan()
 
+        assert "Nevada" in result.home_base_visibility
 
-class TestNavigationPattern:
-    """Integration tests for the full navigation pattern.
+    @pytest.mark.asyncio
+    async def test_scan_increments_count(self):
+        """Test scan count tracking."""
+        scanner = self._make_scanner()
+        assert scanner.scan_count == 0
 
-    starting_coords → hopi_circles → home_bases → new_days
-    """
+        await scanner.scan()
+        assert scanner.scan_count == 1
 
-    def setup_method(self):
-        self.tmpdir = tempfile.mkdtemp()
-        self.config = ScanConfig(
-            starting_lat=39.5,
-            starting_lon=-117.0,
-            starting_name="Nevada",
-            initial_radius_miles=5.0,
-            expansion_factor=2.0,
-            max_radius_miles=100.0,
-            num_circles=4,
-            waypoints_per_circle=8,
-            journal_dir=self.tmpdir,
-            cneos_enabled=False,
-            ams_enabled=False,
+        await scanner.scan()
+        assert scanner.scan_count == 2
+
+    @pytest.mark.asyncio
+    async def test_scan_stores_last_result(self):
+        """Test that last scan result is stored."""
+        scanner = self._make_scanner()
+        assert scanner.last_scan is None
+
+        result = await scanner.scan()
+        assert scanner.last_scan is result
+
+    @pytest.mark.asyncio
+    async def test_scan_handles_api_errors(self):
+        """Test graceful handling of API errors during scan."""
+        mock_cneos = AsyncMock()
+        mock_cneos.fetch_fireballs = AsyncMock(side_effect=Exception("API down"))
+        mock_cneos.close = AsyncMock()
+
+        mock_cad = AsyncMock()
+        mock_cad.fetch_close_approaches = AsyncMock(side_effect=Exception("Network error"))
+        mock_cad.close = AsyncMock()
+
+        scanner = HourlyEventScanner(
+            cneos_client=mock_cneos,
+            cad_client=mock_cad,
         )
-        self.scanner = HourlyEventScanner(config=self.config)
 
-    def test_starting_coords_are_center(self):
-        """Starting coords should be the center of all circles."""
-        for circle in self.scanner._pattern.circles:
-            assert circle.center_lat == 39.5
-            assert circle.center_lon == -117.0
+        # Should not raise, should return empty result
+        result = await scanner.scan()
+        assert isinstance(result, ScanResult)
+        assert result.total_events == 0
 
-    def test_waypoints_expand_outward(self):
-        """Waypoints on successive circles should be farther from center."""
-        distances = []
-        for circle_idx, waypoints in enumerate(self.scanner._circle_waypoints):
-            # Check first waypoint on each circle
-            lat, lon = waypoints[0]
-            dist = haversine_miles(39.5, -117.0, lat, lon)
-            distances.append(dist)
+    @pytest.mark.asyncio
+    async def test_scan_primary_location_default(self):
+        """Test default primary location is Nevada."""
+        scanner = self._make_scanner()
+        assert scanner.primary.name == "Nevada"
+        assert scanner.primary.latitude == 39.5
 
-        # Each circle should be farther than the previous
-        for i in range(1, len(distances)):
-            assert distances[i] > distances[i - 1]
-
-    def test_full_circle_sweep_visits_all_directions(self):
-        """Sweeping a full circle should visit all cardinal directions."""
-        state = self.scanner.get_or_init_navigation()
-        bearings = []
-
-        for i in range(8):
-            state.current_waypoint_index = i
-            bearing = self.scanner.get_current_bearing(state)
-            bearings.append(bearing)
-
-        # Should cover 0, 45, 90, 135, 180, 225, 270, 315
-        expected = [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0]
-        assert bearings == expected
-
-    def test_home_bases_exist_in_default_config(self):
-        """Default config should include Nevada, Aliso Viejo, Astoria."""
-        state = self.scanner.get_or_init_navigation()
-        base_names = [b["name"] for b in state.home_bases]
-
-        assert "Nevada Home" in base_names
-        assert "Aliso Viejo" in base_names
-        assert "Astoria" in base_names
-
-    def test_multi_day_progression(self):
-        """Test that days advance after 24 scan cycles."""
-        journal = EventJournal(journal_dir=self.tmpdir)
-        state = journal.initialize_navigation(39.5, -117.0)
-
-        # Simulate 48 scans (2 days)
-        for _ in range(48):
-            state = journal.advance_navigation(state, num_waypoints_per_circle=8)
-
-        assert state.scan_day == 3  # Started at 1, advanced twice
-        assert state.total_scans_today == 0  # Reset for new day
-
-    def test_circle_completion_tracks(self):
-        """Test that circle completions are tracked."""
-        journal = EventJournal(journal_dir=self.tmpdir)
-        state = journal.initialize_navigation(39.5, -117.0)
-
-        # Complete 3 full circles (24 waypoints)
-        for _ in range(24):
-            state = journal.advance_navigation(state, num_waypoints_per_circle=8)
-
-        assert state.circles_completed == 3
-        assert state.current_circle_index == 3
-
-    def test_waypoint_marks_accumulate(self):
-        """Test that waypoint marks are accumulated in navigation state."""
-        state = self.scanner.get_or_init_navigation()
-
-        self.scanner.mark_waypoint(state, finding="clear-sky")
-        self.scanner.mark_waypoint(state, finding="Fireball 200mi E")
-        self.scanner.mark_waypoint(state, finding="clear-sky")
-
-        assert len(state.waypoints_marked) == 3
-
-    def test_golden_ratio_expansion(self):
-        """Test that default config uses golden ratio for circle expansion."""
-        golden_config = ScanConfig(
-            expansion_factor=1.618,
-            initial_radius_miles=5.0,
-            num_circles=5,
-            max_radius_miles=500.0,
-            journal_dir=self.tmpdir,
+    @pytest.mark.asyncio
+    async def test_scan_custom_primary_location(self):
+        """Test custom primary location."""
+        custom = HomeBase("Test Site", 45.0, -120.0)
+        scanner = HourlyEventScanner(
+            primary_location=custom,
+            cneos_client=AsyncMock(
+                fetch_fireballs=AsyncMock(return_value=[]),
+                close=AsyncMock(),
+            ),
+            cad_client=AsyncMock(
+                fetch_close_approaches=AsyncMock(return_value=[]),
+                close=AsyncMock(),
+            ),
         )
-        scanner = HourlyEventScanner(config=golden_config)
-        radii = [c.radius_miles for c in scanner._pattern.circles]
+        result = await scanner.scan()
+        assert result.primary_location.name == "Test Site"
 
-        # Verify golden ratio expansion
-        for i in range(1, len(radii)):
-            ratio = radii[i] / radii[i - 1]
-            assert abs(ratio - 1.618) < 0.01
+    @pytest.mark.asyncio
+    async def test_close_cleanup(self):
+        """Test that close() cleans up client resources."""
+        mock_cneos = AsyncMock()
+        mock_cneos.close = AsyncMock()
+        mock_cad = AsyncMock()
+        mock_cad.close = AsyncMock()
+
+        scanner = HourlyEventScanner(
+            cneos_client=mock_cneos,
+            cad_client=mock_cad,
+        )
+        # owns_clients is False when clients are provided externally
+        # but close should still be callable
+        await scanner.close()
 
 
-# =============================================================================
-# Haversine and Geometry Tests
-# =============================================================================
+class TestHourlyEventScannerUpcomingMarks:
+    """Test the upcoming marks builder."""
 
+    def test_builds_shower_marks(self):
+        """Test that upcoming showers appear in marks."""
+        scanner = HourlyEventScanner.__new__(HourlyEventScanner)
+        scanner.primary = DEFAULT_HOME_BASES[0]
+        scanner.home_bases = DEFAULT_HOME_BASES
 
-class TestScanGeometry:
-    """Test geometric calculations used in scanning."""
+        from datetime import date
+        shower = MeteorShower(
+            name="Lyrids",
+            peak_start=date(2026, 4, 21),
+            peak_end=date(2026, 4, 22),
+            zhr=18,
+            radiant_ra=271.0,
+            radiant_dec=34.0,
+            radiant_constellation="Lyra",
+            velocity_km_s=49.0,
+            parent_body="Comet Thatcher",
+        )
 
-    def test_waypoints_on_circle_count(self):
-        """Test correct number of waypoints generated."""
-        waypoints = generate_waypoints_on_circle(39.5, -117.0, 10.0, num_points=8)
-        assert len(waypoints) == 8
+        marks = scanner._build_upcoming_marks([shower], [])
+        assert len(marks) >= 1
+        assert "Lyrids" in marks[0]
+        assert "ZHR 18" in marks[0]
 
-    def test_waypoints_are_equidistant(self):
-        """Test that waypoints are roughly equidistant from center."""
-        waypoints = generate_waypoints_on_circle(39.5, -117.0, 10.0, num_points=8)
+    def test_builds_neo_marks(self):
+        """Test that alert-level NEOs appear in marks."""
+        scanner = HourlyEventScanner.__new__(HourlyEventScanner)
+        scanner.primary = DEFAULT_HOME_BASES[0]
+        scanner.home_bases = DEFAULT_HOME_BASES
 
-        distances = [
-            haversine_miles(39.5, -117.0, lat, lon)
-            for lat, lon in waypoints
-        ]
+        ca = make_close_approach(
+            designation="2026 ALERT",
+            diameter_m=200.0,
+            dist_ld=3.0,
+        )
 
-        # All should be approximately 10 miles from center
-        for d in distances:
-            assert abs(d - 10.0) < 1.0
-
-    def test_nearby_event_detection(self):
-        """Test that events within radius are detected."""
-        scanner = HourlyEventScanner(config=ScanConfig(
-            journal_dir=tempfile.mkdtemp(),
-            cneos_enabled=False,
-            ams_enabled=False,
-        ))
-
-        events = [
-            {"lat": 39.5, "lon": -117.0, "coords_str": "39.5N 117.0W"},  # 0 mi
-            {"lat": 40.0, "lon": -117.0, "coords_str": "40.0N 117.0W"},  # ~35 mi
-            {"lat": 45.0, "lon": -117.0, "coords_str": "45.0N 117.0W"},  # ~380 mi
-        ]
-
-        nearby_50 = scanner.check_events_near_waypoint(39.5, -117.0, events, 50.0)
-        assert len(nearby_50) == 2
-
-        nearby_500 = scanner.check_events_near_waypoint(39.5, -117.0, events, 500.0)
-        assert len(nearby_500) == 3
-
-    def test_events_with_missing_coords_skipped(self):
-        """Test that events without coordinates are ignored."""
-        scanner = HourlyEventScanner(config=ScanConfig(
-            journal_dir=tempfile.mkdtemp(),
-            cneos_enabled=False,
-            ams_enabled=False,
-        ))
-
-        events = [
-            {"lat": None, "lon": None, "coords_str": "unknown"},
-            {"lat": 39.5, "lon": -117.0, "coords_str": "39.5N 117.0W"},
-        ]
-
-        nearby = scanner.check_events_near_waypoint(39.5, -117.0, events, 500.0)
-        assert len(nearby) == 1
+        marks = scanner._build_upcoming_marks([], [ca])
+        assert len(marks) >= 1
+        assert "2026 ALERT" in marks[0]
+        assert "alert" in marks[0].lower()
 
 
 if __name__ == "__main__":

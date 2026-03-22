@@ -58,6 +58,12 @@ def get_fireball_clients():
     return CNEOSClient, Fireball, AMSClient, AMSFireball
 
 
+def get_cad_client():
+    """Get close approach data client (requires aiohttp)."""
+    from .close_approach_client import CADClient, CloseApproach
+    return CADClient, CloseApproach
+
+
 def get_meteor_service():
     """Get meteor tracking service (requires aiohttp)."""
     from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
@@ -65,9 +71,9 @@ def get_meteor_service():
 
 
 def get_hourly_scanner():
-    """Get hourly event scanner (requires aiohttp for live queries)."""
-    from .hourly_scanner import HourlyEventScanner, ScanConfig
-    return HourlyEventScanner, ScanConfig
+    """Get hourly event scanner (requires aiohttp)."""
+    from .hourly_scanner import HourlyEventScanner, ScanResult, HomeBase
+    return HourlyEventScanner, ScanResult, HomeBase
 
 
 __all__ = [
@@ -103,6 +109,7 @@ __all__ = [
     'ScanSource',
     # Lazy loaders
     'get_fireball_clients',
+    'get_cad_client',
     'get_meteor_service',
     'get_hourly_scanner',
 ]
