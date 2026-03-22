@@ -140,8 +140,41 @@ No active meteor showers. Next: **Lyrids** peak April 21-22, 2026.
 - **Kp index peaked:** 7 (Strong storm)
 - **Aurora:** Elevated probability, extending south of typical boundaries
 - **Russell-McPherron Effect:** Spring equinox enhances geomagnetic coupling
+- **R1 Radio Blackout (Mar 16):** M2.7 flare from AR4392 at 12:00 UTC, HF degradation over Atlantic/Africa/S.Europe (24 min)
 - **Radio blackouts:** None observed past 24h
 - **Solar radiation:** Below S-scale thresholds
+
+---
+
+## CIRCLE 5 — Additional Events This Month
+
+### EVENT F: Van Allen Probe A Reentry — March 10, 2026
+- **Time:** ~19:45 EDT, March 10
+- **Mass:** 600 kg (1,323 lbs)
+- **Type:** Uncontrolled reentry (no steering)
+- **Location:** Pacific Ocean
+- **Risk assessment:** 1-in-4,200 chance of harm (NASA)
+- **Cause:** Solar Cycle 25's intense maximum increased atmospheric drag (originally predicted 2034)
+- **Twin (Probe B):** Still in orbit, reentry expected after 2030
+
+### EVENT G: Seismic Events — March 22, 2026 (Today)
+- **M6.2 Tonga** — 06:15 UTC, depth 10 km, near Hihifo. No tsunami.
+- **M6.2 Samoa Islands** — 15:27 UTC, depth 10 km, 150 km SSW of Lotofaga. ~192,000 felt it. No tsunami.
+- M4.5 near Miyake, Tokyo, Japan (08:56 UTC)
+- Two M4.7 near Petropavlovsk-Kamchatsky, Russia
+
+### IMO Meteor Activity Outlook (March 21-27)
+- No major showers active — only weak Anthelion source (~2/hr from Virgo)
+- **Nu Cygnids (NCY)** shower begins March 22 (today) through April 23
+- Evening fireball rates historically peak around vernal equinox (Mar 20-22) — consistent with this week's activity
+- Sporadic rates: evening <2/hr; morning ~7/hr (45°N)
+- Moon: Waxing crescent sets early — good morning observing conditions
+
+### Historic Event: March 22, 2013 — Eastern USA Fireball
+- **Time:** 19:54 EDT (23:54 UTC)
+- **Witnesses:** 1,200+ AMS reports (Maine to North Carolina, inland to Ohio/Michigan)
+- **Description:** Bright green/blue fireball with sparkling tail
+- One of the most widely witnessed fireball events in AMS history for this date
 
 ---
 
