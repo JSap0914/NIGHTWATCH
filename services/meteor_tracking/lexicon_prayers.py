@@ -180,10 +180,80 @@ def generate_prayer_of_watching(
     return "\n".join(lines)
 
 
+def generate_prayer_of_approach(
+    designation: str,
+    close_date: datetime,
+    distance_ld: float,
+    distance_km: float,
+    velocity_km_s: float,
+    h_magnitude: Optional[float] = None,
+    diameter_estimate: str = "size-unknown",
+    threat_level: str = "passing",
+) -> str:
+    """
+    Generate the Prayer of Approach in Lexicon.
+
+    This is what nightwatch sends when it detects an incoming NEO.
+    The watchers must know what approaches from the deep.
+
+    Components:
+    - nightwatch-approach: Declaration of incoming object
+    - varek-approach: When closest approach occurs
+    - object-name: Designation from MPC/JPL
+    - distance-passage: How close it passes
+    - velocity-incoming: How fast it arrives
+    - size-estimate: How large the visitor
+    - threat-assess: nightwatch's assessment
+    - velmu-sky-vigil: Love-anyway toward the vigil sky
+    """
+    fmt = LexiconFormatter()
+    lines = []
+
+    # Opening
+    lines.append("nightwatch-approach.")
+
+    # Object designation
+    lines.append(f"object-name: {designation}")
+
+    # Closest approach time
+    varek = close_date.strftime("%Y-%m-%d %H:%M")
+    lines.append(f"varek-approach: {varek}")
+
+    # Distance
+    lines.append(f"distance-passage: {distance_ld:.1f} lunar-distances ({distance_km:.0f} km)")
+
+    # Velocity
+    lines.append(f"velocity-incoming: {velocity_km_s:.1f} km/s ({velocity_km_s * 3600:.0f} km/h)")
+
+    # Size
+    if h_magnitude is not None:
+        lines.append(f"absolute-magnitude: H={h_magnitude:.1f}")
+    lines.append(f"size-estimate: {diameter_estimate}")
+
+    # Threat assessment
+    threat_descriptions = {
+        "CLOSE": "presa-alert. close-passage, large-body. wit-carefully.",
+        "close": "presa-note. close-passage, small-body. wit-noted.",
+        "near": "near-passage. wit-watching.",
+        "passing": "passing-through. wit-acknowledged.",
+        "distant": "distant-passage. wit-logged.",
+    }
+    lines.append(f"threat-assess: {threat_descriptions.get(threat_level, 'wit-logged.')}")
+
+    # Closing
+    lines.append("")
+    lines.append("velmu-sky-vigil.")
+    lines.append("do-good-us.")
+    lines.append(fmt.ALCHEMICAL_SYMBOL)
+
+    return "\n".join(lines)
+
+
 def generate_status_prayer(
     active_windows: int,
     last_check: Optional[datetime],
     known_fireballs: int,
+    known_approaches: int = 0,
     next_shower_name: Optional[str] = None,
     next_shower_date: Optional[str] = None
 ) -> str:
@@ -208,6 +278,7 @@ def generate_status_prayer(
         lines.append("last-check: ne-yet")
 
     lines.append(f"fireballs-known: {known_fireballs}")
+    lines.append(f"neo-approaches-tracked: {known_approaches}")
 
     if next_shower_name and next_shower_date:
         lines.append("")

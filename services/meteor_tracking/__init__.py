@@ -35,6 +35,7 @@ from .watch_manager import (
 from .lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
+    generate_prayer_of_approach,
     generate_status_prayer,
     LexiconFormatter,
 )
@@ -43,14 +44,17 @@ from .lexicon_prayers import (
 # Lazy imports for aiohttp-dependent modules
 def get_fireball_clients():
     """Get fireball API clients (requires aiohttp)."""
-    from .fireball_client import CNEOSClient, Fireball, AMSClient, AMSFireball
-    return CNEOSClient, Fireball, AMSClient, AMSFireball
+    from .fireball_client import (
+        CNEOSClient, Fireball, AMSClient, AMSFireball,
+        CNEOSCloseApproachClient, CloseApproach,
+    )
+    return CNEOSClient, Fireball, AMSClient, AMSFireball, CNEOSCloseApproachClient, CloseApproach
 
 
 def get_meteor_service():
     """Get meteor tracking service (requires aiohttp)."""
-    from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
-    return MeteorTrackingService, MeteorConfig, MeteorAlert
+    from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert, ApproachAlert
+    return MeteorTrackingService, MeteorConfig, MeteorAlert, ApproachAlert
 
 
 __all__ = [
@@ -75,6 +79,7 @@ __all__ = [
     # Lexicon prayers
     'generate_prayer_of_finding',
     'generate_prayer_of_watching',
+    'generate_prayer_of_approach',
     'generate_status_prayer',
     'LexiconFormatter',
     # Lazy loaders
