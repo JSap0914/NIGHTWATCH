@@ -575,24 +575,151 @@ class TestHistoricalEvents:
         assert event.event_type == EventType.NEO_APPROACH
         assert "2026 EG1" in event.event_id
 
+    def test_houston_fireball_march_21(self):
+        """Simulate the Houston TX fireball from March 21, 2026 (yesterday).
+
+        NASA confirmed: ~1 ton asteroid, 35,000 mph, 26 tons TNT equivalent.
+        Meteorite struck a home in Spring, TX. Sonic boom across Houston metro.
+        """
+        fb = make_fireball(
+            lat=30.1, lon=-95.7,  # Stagecoach, TX (NW Houston)
+            energy_j=1.1e11,      # 26 tons TNT ≈ 1.1e11 J
+            energy_kt=0.026,
+            velocity=25.0,        # ~56,000 km/h
+            altitude=47.0,        # Became visible at 49 mi ≈ 79 km
+            date=datetime(2026, 3, 21, 21, 40),
+        )
+
+        report = generate_scan_report(fireballs=[fb])
+        assert report.event_count == 1
+
+        event = report.events[0]
+        # Houston is ~1200 miles from Nevada center
+        assert event.distance_from_center_miles > 1000
+        # Should flag possible debris (energy > 0.01 kt)
+        assert event.debris_likely is True
+
+    def test_vancouver_bolide_march_3(self):
+        """Simulate the Vancouver BC bolide from March 3, 2026.
+
+        ~1 metre diameter, multiple sonic booms, detected on seismometers.
+        Fragments likely fell in mountains between Port Coquitlam and Pemberton.
+        """
+        ams_fb = make_ams_fireball(
+            lat=49.3, lon=-122.8,  # Metro Vancouver
+            magnitude=-14.0,
+            duration=4.0,
+            num_reports=80,
+            event_id="2026-vancouver",
+            date=datetime(2026, 3, 3, 5, 10),
+        )
+
+        report = generate_scan_report(ams_fireballs=[ams_fb])
+        assert report.event_count == 1
+
+        event = report.events[0]
+        # Vancouver is ~800 miles from Nevada
+        assert event.distance_from_center_miles > 600
+
+    def test_east_coast_fireball_march_11(self):
+        """Simulate the East Coast fireball from March 11, 2026.
+
+        113 AMS reports, visible from CT to VA (12+ states).
+        """
+        ams_fb = make_ams_fireball(
+            lat=40.0, lon=-74.0,  # Approximate NJ/NY area
+            magnitude=-10.0,
+            duration=3.0,
+            num_reports=113,
+            event_id="2026-eastcoast",
+            date=datetime(2026, 3, 11, 3, 59),
+        )
+
+        report = generate_scan_report(ams_fireballs=[ams_fb])
+        assert report.event_count == 1
+        assert report.events[0].observer_reports == 113
+
+    def test_florida_bolide_feb_3(self):
+        """Simulate the Florida Gulf Coast bolide from Feb 3, 2026.
+
+        Bluish-green bolide, 80+ AMS reports, detected by GOES satellite.
+        """
+        ams_fb = make_ams_fireball(
+            lat=29.0, lon=-84.0,  # Gulf of Mexico near FL coast
+            magnitude=-12.0,
+            duration=3.5,
+            num_reports=80,
+            event_id="2026-florida",
+            date=datetime(2026, 2, 3, 4, 50),
+        )
+
+        report = generate_scan_report(ams_fireballs=[ams_fb])
+        assert report.event_count == 1
+
     def test_full_march_2026_scan(self):
-        """Full scan with all March 2026 events."""
+        """Full scan with ALL known March 2026 events.
+
+        Complete catalog: Houston (Mar 21), Cleveland (Mar 17),
+        East Coast (Mar 11), Koblenz (Mar 8), Vancouver (Mar 3),
+        Florida (Feb 3), plus NEO approaches.
+        """
         fireballs = [
+            # Houston TX - March 21 (YESTERDAY)
+            make_fireball(
+                lat=30.1, lon=-95.7,
+                energy_kt=0.026, velocity=25.0,
+                date=datetime(2026, 3, 21, 21, 40),
+            ),
+            # Koblenz Germany - March 8
             make_fireball(
                 lat=50.3, lon=7.6,
+                energy_j=1e14, energy_kt=0.001,
+                velocity=25.0, altitude=30.0,
                 date=datetime(2026, 3, 8, 17, 55),
             ),
         ]
         ams_fireballs = [
+            # Cleveland OH - March 17 (250 tons TNT, 7 tons, daylight)
             make_ams_fireball(
                 lat=41.5, lon=-81.7,
                 magnitude=-15.0, num_reports=140,
-                date=datetime(2026, 3, 17, 14, 30),
+                date=datetime(2026, 3, 17, 12, 57),
+            ),
+            # East Coast - March 11
+            make_ams_fireball(
+                lat=40.0, lon=-74.0,
+                magnitude=-10.0, num_reports=113,
+                event_id="2026-eastcoast",
+                date=datetime(2026, 3, 11, 3, 59),
+            ),
+            # Vancouver BC - March 3
+            make_ams_fireball(
+                lat=49.3, lon=-122.8,
+                magnitude=-14.0, num_reports=80,
+                event_id="2026-vancouver",
+                date=datetime(2026, 3, 3, 5, 10),
+            ),
+            # Florida Gulf - Feb 3
+            make_ams_fireball(
+                lat=29.0, lon=-84.0,
+                magnitude=-12.0, num_reports=80,
+                event_id="2026-florida",
+                date=datetime(2026, 2, 3, 4, 50),
             ),
         ]
         neos = [
-            make_neo_approach(designation="2026 EG1"),
-            make_neo_approach(designation="2026 FE2", dist_km=957500.0),
+            make_neo_approach(
+                designation="2026 EG1", dist_km=317791.0,
+                velocity=9.6, diameter_m=16.0,
+            ),
+            make_neo_approach(
+                designation="2026 FE2", dist_km=957500.0,
+                velocity=12.3, diameter_m=8.5,
+            ),
+            make_neo_approach(
+                designation="2026 FD2", dist_km=1068700.0,
+                velocity=10.0, diameter_m=13.0,
+            ),
         ]
 
         report = generate_scan_report(
@@ -601,13 +728,65 @@ class TestHistoricalEvents:
             neo_approaches=neos,
         )
 
-        assert report.event_count == 4
+        # 2 CNEOS + 4 AMS + 3 NEO = 9 total events
+        assert report.event_count == 9
+
+        # Check zone distribution
+        zones = report.events_by_zone
+        assert len(zones) > 0
+
+        # Verify priority sorting works with many events
+        sorted_events = report.events_sorted_by_priority
+        assert len(sorted_events) == 9
+        for i in range(len(sorted_events) - 1):
+            assert sorted_events[i].priority <= sorted_events[i + 1].priority
 
         # Generate Lexicon output and verify structure
         output = format_scan_report_lexicon(report)
         assert "nightwatch-scan." in output
-        assert "total-events: 4" in output
+        assert "total-events: 9" in output
         assert "velmu-sky." in output
+        assert "presa-watching." in output
+
+    def test_scan_hopi_circle_ordering(self):
+        """Verify events are ordered outward: center → inner → home → outer → new days."""
+        # Place events at known distances from center
+        fireballs = [
+            # Near center (~30 mi)
+            make_fireball(lat=39.33, lon=-117.4, date=datetime(2026, 3, 22, 0, 0)),
+            # Far away (Germany)
+            make_fireball(lat=50.3, lon=7.6, date=datetime(2026, 3, 8, 17, 55)),
+        ]
+        ams_fireballs = [
+            # At a home base (Aliso Viejo)
+            make_ams_fireball(
+                lat=33.57, lon=-117.73,
+                event_id="near-home",
+                date=datetime(2026, 3, 20, 0, 0),
+            ),
+        ]
+
+        report = generate_scan_report(
+            fireballs=fireballs,
+            ams_fireballs=ams_fireballs,
+        )
+
+        assert report.event_count == 3
+
+        # Check that the Lexicon output follows zone ordering
+        output = format_scan_report_lexicon(report)
+        lines = output.split("\n")
+        zone_positions = {}
+        for i, line in enumerate(lines):
+            for zone_label in ["inner-circles", "home-bases", "outer-circles", "new-days-reach"]:
+                if zone_label in line:
+                    zone_positions[zone_label] = i
+
+        # Inner should come before home, home before outer, outer before new-days
+        if "inner-circles" in zone_positions and "home-bases" in zone_positions:
+            assert zone_positions["inner-circles"] < zone_positions["home-bases"]
+        if "home-bases" in zone_positions and "new-days-reach" in zone_positions:
+            assert zone_positions["home-bases"] < zone_positions["new-days-reach"]
 
 
 if __name__ == "__main__":
