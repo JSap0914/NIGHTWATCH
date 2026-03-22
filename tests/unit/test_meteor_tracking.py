@@ -767,5 +767,76 @@ class TestStatusPrayer:
         assert "ne-yet" in prayer
 
 
+class TestTrajectoryExtended:
+    """Tests for previously untested trajectory functions."""
+
+    def test_estimate_trajectory_from_single_point(self):
+        """Test single-point trajectory estimation."""
+        from services.meteor_tracking.trajectory import estimate_trajectory_from_single_point
+
+        result = estimate_trajectory_from_single_point(39.5, -117.0, velocity_km_s=25.0)
+
+        assert result.entry_direction == "unknown"
+        assert result.travel_direction == "unknown"
+        assert result.entry_angle_deg == 45.0
+        assert result.velocity_km_s == 25.0
+        assert result.last_seen_lat == 39.5
+        assert result.last_seen_lon == -117.0
+        assert result.debris_field_center is None
+
+    def test_estimate_trajectory_default_velocity(self):
+        """Test single-point with default velocity."""
+        from services.meteor_tracking.trajectory import estimate_trajectory_from_single_point
+
+        result = estimate_trajectory_from_single_point(39.5, -117.0)
+        assert result.velocity_km_s == 20.0
+
+    def test_get_visibility_radius_km(self):
+        """Test visibility radius calculation."""
+        from services.meteor_tracking.trajectory import get_visibility_radius_km
+        import math
+
+        # At 80km altitude, 10 degree elevation
+        radius = get_visibility_radius_km(80.0, min_elevation_deg=10.0)
+        assert radius > 0
+        assert radius == pytest.approx(80.0 / math.tan(math.radians(10.0)), rel=0.01)
+
+        # Higher altitude = greater visibility
+        radius_high = get_visibility_radius_km(120.0, min_elevation_deg=10.0)
+        assert radius_high > radius
+
+        # Lower minimum elevation = greater visibility
+        radius_low_elev = get_visibility_radius_km(80.0, min_elevation_deg=5.0)
+        assert radius_low_elev > radius
+
+    def test_trajectory_vector_trace_str(self):
+        """Test TrajectoryResult.vector_trace_str property."""
+        result = TrajectoryResult(
+            entry_direction="NE",
+            travel_direction="SW",
+            entry_angle_deg=35.7,
+            velocity_km_s=25.0,
+        )
+        assert result.vector_trace_str == "NE to SW, 36 entry"
+
+    def test_trajectory_no_altitude_defaults(self):
+        """Test trajectory calculation without altitude data."""
+        result = calculate_trajectory(
+            start_lat=40.0, start_lon=-118.0,
+            end_lat=39.0, end_lon=-117.0,
+        )
+        assert result.entry_angle_deg == 45.0  # Default when no altitude
+        assert result.debris_field_center is None  # No debris without altitude
+
+    def test_trajectory_high_terminal_altitude_no_debris(self):
+        """Test that high terminal altitude produces no debris prediction."""
+        result = calculate_trajectory(
+            start_lat=40.0, start_lon=-118.0,
+            end_lat=39.0, end_lon=-117.0,
+            start_alt_km=80, end_alt_km=40,  # High terminal = burned up
+        )
+        assert result.debris_field_center is None
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
