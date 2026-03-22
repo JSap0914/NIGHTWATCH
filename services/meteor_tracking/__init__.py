@@ -40,6 +40,19 @@ from .lexicon_prayers import (
 )
 
 
+# Event log (no external dependencies)
+from .event_log import (
+    EventLog,
+    EventType,
+    SpatialZone,
+    SkyEvent,
+    ScanZoneResult,
+    HourlyScanResult,
+    classify_event_zone,
+    format_scan_report,
+)
+
+
 # Lazy imports for aiohttp-dependent modules
 def get_fireball_clients():
     """Get fireball API clients (requires aiohttp)."""
@@ -47,10 +60,22 @@ def get_fireball_clients():
     return CNEOSClient, Fireball, AMSClient, AMSFireball
 
 
+def get_neo_client():
+    """Get NASA NeoWs client (requires aiohttp)."""
+    from .neo_client import NeoWsClient, NearEarthObject
+    return NeoWsClient, NearEarthObject
+
+
 def get_meteor_service():
     """Get meteor tracking service (requires aiohttp)."""
     from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
     return MeteorTrackingService, MeteorConfig, MeteorAlert
+
+
+def get_hourly_scanner():
+    """Get hourly event scanner (requires aiohttp)."""
+    from .hourly_scanner import HourlyScanner
+    return HourlyScanner
 
 
 __all__ = [
@@ -77,7 +102,18 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
+    # Event log
+    'EventLog',
+    'EventType',
+    'SpatialZone',
+    'SkyEvent',
+    'ScanZoneResult',
+    'HourlyScanResult',
+    'classify_event_zone',
+    'format_scan_report',
     # Lazy loaders
     'get_fireball_clients',
+    'get_neo_client',
     'get_meteor_service',
+    'get_hourly_scanner',
 ]
