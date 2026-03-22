@@ -11,6 +11,7 @@ from typing import Optional
 
 from .trajectory import TrajectoryResult
 from .hopi_circles import SearchPattern, generate_hopi_circles
+from .neo_client import CloseApproach, NEOThreatLevel
 
 
 @dataclass
@@ -216,5 +217,80 @@ def generate_status_prayer(
     lines.append("")
     lines.append("es-home-nightwatch.")
     lines.append("presa-when-called.")
+
+    return "\n".join(lines)
+
+
+def generate_prayer_of_approach(
+    approach: CloseApproach,
+    observer_lat: float = 39.5,
+    observer_lon: float = -117.0,
+) -> str:
+    """
+    Generate Prayer of Approach in Lexicon for NEO close flyby.
+
+    This is what nightwatch sends when a near-Earth object passes close.
+
+    Components:
+    - nightwatch-approach: Declaration of approaching object
+    - varek: When closest approach occurs
+    - neo-designation: Object name/designation
+    - distance-pass: How close it comes
+    - velocity-pass: How fast it moves
+    - size-estimate: How large the object is
+    - threat-level: Assessed threat classification
+    - velmu-sky-pass: Gratitude for safe passage
+    - do-good-us: The orientation
+    """
+    fmt = LexiconFormatter()
+    lines = []
+
+    # Opening
+    lines.append("nightwatch-approach.")
+
+    # Timestamp
+    varek = approach.close_approach_date.strftime("%Y-%m-%d %H:%M UTC")
+    lines.append(f"varek: {varek}")
+
+    # Object designation
+    lines.append(f"neo-designation: {approach.designation}")
+
+    # Distance
+    lines.append(f"distance-pass: {approach.distance_description}")
+    lines.append(f"distance-km: {approach.distance_km:,.0f}")
+
+    # Velocity
+    lines.append(f"velocity-pass: {approach.velocity_km_s:.1f} km/s ({approach.velocity_km_h:,.0f} km/h)")
+
+    # Size
+    lines.append(f"size-estimate: {approach.size_description}")
+
+    # Absolute magnitude if known
+    if approach.absolute_magnitude is not None:
+        lines.append(f"h-magnitude: {approach.absolute_magnitude:.1f}")
+
+    # Threat level with Lexicon annotation
+    threat = approach.threat_level
+    threat_lexicon = {
+        NEOThreatLevel.NONE: "ne-threat (routine passage)",
+        NEOThreatLevel.WATCH: "wit-watch (noteworthy passage)",
+        NEOThreatLevel.CLOSE: "presa-close (significant, closer than Moon)",
+        NEOThreatLevel.VERY_CLOSE: "luminara-near (exceptional proximity)",
+    }
+    lines.append(f"threat-assess: {threat_lexicon.get(threat, 'unknown')}")
+
+    # Observer location
+    coords = fmt.format_coordinates(observer_lat, observer_lon)
+    lines.append(f"observer-wit: {coords}")
+
+    # Closing blessing — safe passage
+    lines.append("")
+    if threat in (NEOThreatLevel.CLOSE, NEOThreatLevel.VERY_CLOSE):
+        lines.append("velmu-sky-pass-close.")
+        lines.append("presa-witness-near.")
+    else:
+        lines.append("velmu-sky-pass.")
+    lines.append("do-good-us.")
+    lines.append(fmt.ALCHEMICAL_SYMBOL)
 
     return "\n".join(lines)

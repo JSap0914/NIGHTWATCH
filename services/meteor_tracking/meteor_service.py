@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .neo_client import CNEOSCloseApproachClient, CloseApproach, NEOThreatLevel
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
@@ -19,6 +20,7 @@ from .watch_manager import WatchManager, WatchWindow, WatchIntensity
 from .lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
+    generate_prayer_of_approach,
     generate_status_prayer,
 )
 
@@ -41,6 +43,12 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    neo_tracking_enabled: bool = True
+
+    # NEO tracking settings
+    neo_poll_interval_seconds: float = 3600  # 1 hour
+    neo_max_distance_ld: int = 10  # Lunar distances
+    neo_days_forward: int = 30
 
     # State persistence
     state_file: Optional[str] = None
@@ -56,6 +64,15 @@ class MeteorAlert:
     search_pattern: Optional[SearchPattern]
     prayer: str
     sky_conditions: str
+
+
+@dataclass
+class NEOAlert:
+    """A near-Earth object close approach alert with prayer."""
+    timestamp: datetime
+    approach: CloseApproach
+    prayer: str
+    threat_level: NEOThreatLevel
 
 
 class MeteorTrackingService:
@@ -85,6 +102,7 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._neo_client = CNEOSCloseApproachClient() if self.config.neo_tracking_enabled else None
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -98,7 +116,11 @@ class MeteorTrackingService:
         # Monitoring state
         self._running = False
         self._monitor_task: Optional[asyncio.Task] = None
+        self._neo_monitor_task: Optional[asyncio.Task] = None
         self._known_fireballs: set = set()
+        self._known_neos: set = set()
+        self._cached_approaches: List[CloseApproach] = []
+        self._last_neo_check: Optional[datetime] = None
 
         logger.info("Meteor tracking service initialized")
 
@@ -109,24 +131,30 @@ class MeteorTrackingService:
 
         self._running = True
         self._monitor_task = asyncio.create_task(self._monitor_loop())
+        if self._neo_client:
+            self._neo_monitor_task = asyncio.create_task(self._neo_monitor_loop())
         logger.info("Meteor tracking service started")
 
     async def stop(self):
         """Stop the meteor monitoring service."""
         self._running = False
-        if self._monitor_task:
-            self._monitor_task.cancel()
-            try:
-                await self._monitor_task
-            except asyncio.CancelledError:
-                pass
-            self._monitor_task = None
+        for task in [self._monitor_task, self._neo_monitor_task]:
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        self._monitor_task = None
+        self._neo_monitor_task = None
 
         # Close clients
         if self._cneos:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._neo_client:
+            await self._neo_client.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -256,6 +284,83 @@ class MeteorTrackingService:
         )
 
     # =========================================================================
+    # NEO MONITORING
+    # =========================================================================
+
+    async def _neo_monitor_loop(self):
+        """Monitor loop for NEO close approaches."""
+        while self._running:
+            try:
+                await self._check_for_neos()
+                await asyncio.sleep(self.config.neo_poll_interval_seconds)
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"NEO monitor loop error: {e}")
+                await asyncio.sleep(300)  # 5 min backoff on error
+
+    async def _check_for_neos(self):
+        """Check for new noteworthy NEO close approaches."""
+        if not self._neo_client:
+            return
+
+        approaches = await self._neo_client.fetch_recent_and_upcoming(
+            days_back=7,
+            days_forward=self.config.neo_days_forward,
+            dist_max=f"{self.config.neo_max_distance_ld}LD",
+        )
+
+        self._cached_approaches = approaches
+        self._last_neo_check = datetime.now()
+
+        for approach in approaches:
+            await self._process_neo(approach)
+
+    async def _process_neo(self, approach: CloseApproach):
+        """Process a single NEO close approach."""
+        neo_id = approach.neo_id
+        if neo_id in self._known_neos:
+            return
+
+        if not approach.is_noteworthy:
+            return
+
+        self._known_neos.add(neo_id)
+        logger.info(
+            f"Noteworthy NEO: {approach.designation} at "
+            f"{approach.distance_lunar:.2f} LD on "
+            f"{approach.close_approach_date.strftime('%Y-%m-%d')}"
+        )
+
+        # Generate alert
+        alert = self._create_neo_alert(approach)
+
+        # Notify callback
+        if self._alert_callback:
+            try:
+                if asyncio.iscoroutinefunction(self._alert_callback):
+                    await self._alert_callback(alert)
+                else:
+                    self._alert_callback(alert)
+            except Exception as e:
+                logger.error(f"NEO alert callback error: {e}")
+
+    def _create_neo_alert(self, approach: CloseApproach) -> NEOAlert:
+        """Create a NEO alert with prayer."""
+        prayer = generate_prayer_of_approach(
+            approach=approach,
+            observer_lat=self.config.default_latitude,
+            observer_lon=self.config.default_longitude,
+        )
+
+        return NEOAlert(
+            timestamp=datetime.now(),
+            approach=approach,
+            prayer=prayer,
+            threat_level=approach.threat_level,
+        )
+
+    # =========================================================================
     # PUBLIC API (for voice tools)
     # =========================================================================
 
@@ -301,13 +406,22 @@ class MeteorTrackingService:
         active = self._watch_manager.get_active_windows()
         next_shower = get_next_major_shower()
 
-        return generate_status_prayer(
+        status = generate_status_prayer(
             active_windows=len(active),
             last_check=self._watch_manager.last_check,
             known_fireballs=len(self._known_fireballs),
             next_shower_name=next_shower.name if next_shower else None,
             next_shower_date=str(next_shower.peak_start) if next_shower else None
         )
+
+        # Append NEO summary
+        noteworthy = [a for a in self._cached_approaches if a.is_noteworthy]
+        if noteworthy:
+            status += f"\nneo-noteworthy: {len(noteworthy)} tracked"
+        elif self._last_neo_check:
+            status += "\nneo-noteworthy: ne (none in range)"
+
+        return status
 
     async def get_shower_info(self, shower_name: Optional[str] = None) -> str:
         """
@@ -368,9 +482,105 @@ class MeteorTrackingService:
 
         return f"Check complete. {len(self._known_fireballs)} fireballs tracked."
 
+    async def get_neo_status(self) -> str:
+        """
+        Get current NEO close approach status.
+
+        Returns:
+            Status report with upcoming close approaches in Lexicon style
+        """
+        if not self._neo_client:
+            return "NEO tracking not enabled."
+
+        # Refresh if stale (>1 hour) or never checked
+        if (
+            self._last_neo_check is None
+            or (datetime.now() - self._last_neo_check).total_seconds() > 3600
+        ):
+            await self._check_for_neos()
+
+        if not self._cached_approaches:
+            return "nightwatch-neo-status.\nneo-approaching: ne (none in range)\nes-home-nightwatch."
+
+        lines = ["nightwatch-neo-status.", ""]
+
+        noteworthy = [a for a in self._cached_approaches if a.is_noteworthy]
+        routine = [a for a in self._cached_approaches if not a.is_noteworthy]
+
+        if noteworthy:
+            lines.append(f"neo-noteworthy: {len(noteworthy)}")
+            for a in noteworthy[:5]:
+                lines.append(
+                    f"  {a.designation}: {a.distance_description} on "
+                    f"{a.close_approach_date.strftime('%Y-%m-%d')} "
+                    f"({a.size_description})"
+                )
+            lines.append("")
+
+        lines.append(f"neo-routine: {len(routine)} in range")
+
+        if self._last_neo_check:
+            lines.append(f"last-neo-check: {self._last_neo_check.strftime('%Y-%m-%d %H:%M')}")
+
+        lines.append("")
+        lines.append("es-home-nightwatch.")
+        lines.append("presa-sky-watch.")
+
+        return "\n".join(lines)
+
+    async def get_neo_prayer(self, designation: Optional[str] = None) -> str:
+        """
+        Get a Prayer of Approach for a specific NEO or the closest upcoming one.
+
+        Args:
+            designation: Specific NEO designation, or None for closest
+
+        Returns:
+            Prayer of Approach in Lexicon
+        """
+        if not self._neo_client:
+            return "NEO tracking not enabled."
+
+        if not self._cached_approaches:
+            await self._check_for_neos()
+
+        if not self._cached_approaches:
+            return "nightwatch-approach.\nneo-approaching: ne\nes-home-nightwatch."
+
+        target = None
+        if designation:
+            des_lower = designation.lower().replace(' ', '')
+            for a in self._cached_approaches:
+                if a.designation.lower().replace(' ', '') == des_lower:
+                    target = a
+                    break
+            if not target:
+                return f"NEO not found: {designation}"
+        else:
+            # Find closest upcoming noteworthy, or just closest
+            now = datetime.utcnow()
+            upcoming = [a for a in self._cached_approaches if a.close_approach_date >= now]
+            noteworthy_upcoming = [a for a in upcoming if a.is_noteworthy]
+            candidates = noteworthy_upcoming or upcoming
+            if candidates:
+                target = min(candidates, key=lambda a: a.distance_lunar)
+
+        if not target:
+            return "nightwatch-approach.\nneo-approaching: ne\nes-home-nightwatch."
+
+        return generate_prayer_of_approach(
+            approach=target,
+            observer_lat=self.config.default_latitude,
+            observer_lon=self.config.default_longitude,
+        )
+
     def get_active_windows(self) -> List[WatchWindow]:
         """Get currently active watch windows."""
         return self._watch_manager.get_active_windows()
+
+    def get_cached_approaches(self) -> List[CloseApproach]:
+        """Get cached NEO close approach data."""
+        return self._cached_approaches
 
     def cleanup_expired(self):
         """Remove expired watch windows."""

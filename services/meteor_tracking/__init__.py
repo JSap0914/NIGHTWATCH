@@ -35,8 +35,15 @@ from .watch_manager import (
 from .lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
+    generate_prayer_of_approach,
     generate_status_prayer,
     LexiconFormatter,
+)
+
+# NEO tracking (no external dependencies beyond stdlib for dataclasses)
+from .neo_client import (
+    CloseApproach,
+    NEOThreatLevel,
 )
 
 
@@ -47,10 +54,16 @@ def get_fireball_clients():
     return CNEOSClient, Fireball, AMSClient, AMSFireball
 
 
+def get_neo_client():
+    """Get NEO close approach client (requires aiohttp)."""
+    from .neo_client import CNEOSCloseApproachClient, fetch_upcoming_neos, fetch_noteworthy_neos
+    return CNEOSCloseApproachClient, fetch_upcoming_neos, fetch_noteworthy_neos
+
+
 def get_meteor_service():
     """Get meteor tracking service (requires aiohttp)."""
-    from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
-    return MeteorTrackingService, MeteorConfig, MeteorAlert
+    from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert, NEOAlert
+    return MeteorTrackingService, MeteorConfig, MeteorAlert, NEOAlert
 
 
 __all__ = [
@@ -72,12 +85,17 @@ __all__ = [
     'WatchManager',
     'WatchIntensity',
     'WatchRequestParser',
+    # NEO tracking
+    'CloseApproach',
+    'NEOThreatLevel',
     # Lexicon prayers
     'generate_prayer_of_finding',
     'generate_prayer_of_watching',
+    'generate_prayer_of_approach',
     'generate_status_prayer',
     'LexiconFormatter',
     # Lazy loaders
     'get_fireball_clients',
+    'get_neo_client',
     'get_meteor_service',
 ]
