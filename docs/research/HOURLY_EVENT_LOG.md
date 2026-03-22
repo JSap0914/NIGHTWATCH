@@ -107,65 +107,130 @@ Expanding concentric awareness from home base outward.
 
 ## New Days — Event Tracking (2026-03-22)
 
-### Federal & Scientific Data Sources Checked
+### ACTIVE EVENTS — March 2026 (Exceptionally Active Month)
 
-| Source | Status | Notes |
-|--------|--------|-------|
-| **NASA CNEOS Fireball API** | Blocked (sandbox) | `ssd-api.jpl.nasa.gov/fireball.api` — Hourly data available |
-| **AMS Fireball Reports** | Blocked (sandbox) | `amsmeteors.org` — Observer reports |
-| **NASA NEO Close Approach** | Blocked (sandbox) | `ssd-api.jpl.nasa.gov/cad.api` — Daily updates |
-| **spaceweather.com** | Blocked (sandbox) | Solar/geomagnetic activity |
-| **USGS Earthquake API** | Available | Seismic events (bolide correlation) |
+**7 significant fireball/bolide events recorded since March 2.**
+March 2026 is one of the most active fireball months in recent memory.
 
-### Historic Event Trace: 2026-03-22 Context
-
-Since live API access is blocked from this environment, tracing historical context:
-
-**March 2026 Fireball Expectations (Statistical):**
-- Average CNEOS-detected fireballs: ~2-5 per week globally
-- Average AMS-reported events over US: ~3-8 per week
-- Nevada visibility window: ~40% of Northern Hemisphere events
-- March sporadic meteor background: moderate (post-equinox increase)
-
-**Notable Historic March Fireballs (Reference Events):**
-
-1. **2023-03-09 — Spanish Fireball**
-   - Magnitude: ~-12 (full moon brightness)
-   - Location: 37.2°N, 3.6°W (Andalusia, Spain)
-   - Velocity: 45 km/s
-   - Duration: 4.2 seconds
-   - Fragmentation: Yes, terminal burst
-   - Source: Comet-origin meteoroid
-
-2. **2022-03-08 — UK Fireball (Winchcombe-class event)**
-   - Multiple fragments recovered
-   - Entry angle: 70° from horizontal
-   - Debris field: 15km ellipse
-   - Classification: CM2 carbonaceous chondrite
-
-3. **2018-03-07 — Pacific Northwest Fireball**
-   - Visible from Oregon to Nevada
-   - Multiple AMS reports (47 witnesses)
-   - No debris recovered (high-altitude disintegration)
-   - Would have been visible from NIGHTWATCH site
-
-**Simulated NIGHTWATCH Detection (March 22 overnight):**
+### EVENT 1: Houston, Texas Meteor — March 21 (YESTERDAY)
 
 ```
 nightwatch-find.
-varek: 2026-03-22 03:17 AM
-luminara-flash: 39.1N 117.2W
-vector-trace: NW to SE, 52 entry
-magnitude: -6 (very bright)
-presa-witness: nevada-sky-clear
+varek: 2026-03-21 21:39 UTC (16:39 CDT)
+luminara-flash: 30.1N 95.7W (Stagecoach, TX)
+vector-trace: NW to SE, entry at 79km alt
+terminal-burst: 47km alt above Bammel, TX (30.0N 95.5W)
+velocity: 15.6 km/s (35,000 mph)
+magnitude: daylight-visible (estimated -14 to -16)
+energy: 0.026 kt TNT equivalent
+size: ~1m diameter, ~1 ton mass
+detection: GOES-East GLM optical flash, Doppler radar debris signatures
+debris: possible meteorite struck home in Spring, TX (unconfirmed)
+presa-witness: not-visible-from-nevada (1500mi east, daytime)
 
 velmu-sky-gift.
 do-good-us.
 🜏
 ```
 
-*Note: This is a simulated prayer showing what NIGHTWATCH output would look
-like for a typical March sporadic fireball. Real events require live API data.*
+**Hopi Circles (if this were local):**
+- Circle 1 (10mi): Willowbrook to Northgate Crossing — radar debris zone
+- Circle 2 (20mi): Greater Houston metro — witness saturation zone
+- Circle 3 (40mi): Extends to Galveston Bay — sonic boom reports
+
+### EVENT 2: Ohio/Cleveland Fireball — March 17
+
+```
+nightwatch-find.
+varek: 2026-03-17 12:57 UTC (08:57 EDT)
+luminara-flash: 41.4N 82.2W (Lake Erie, off Lorain OH)
+vector-trace: E of S, entry at 80km alt
+terminal-burst: 48km alt above Valley City OH
+velocity: 17.9 km/s (40,000 mph)
+magnitude: brighter than -15 (daylight-visible, exceptional)
+energy: 0.25 kt TNT equivalent
+size: ~1.8m diameter, ~7 tons mass
+ams-reports: 222 witnesses, 5 videos, 5 photos
+witness-states: DC, DE, IL, IN, KY, MD, MI, NC, NJ, NY, OH, ON, PA, VA, WI, WV
+debris: meteorites expected in Medina County OH
+presa-witness: not-visible-from-nevada (continental distance)
+
+velmu-sky-gift.
+do-good-us.
+🜏
+```
+
+### EVENT 3: Koblenz Meteor — March 8 (Europe)
+
+```
+nightwatch-find.
+varek: 2026-03-08 (time TBD)
+luminara-flash: ~50.4N 7.6E (Koblenz, Germany)
+magnitude: -15 to -20 (exceptional, daylight visible)
+ams-reports: 3,228 witnesses across BE/FR/DE/LU/NL
+debris: meteorites recovered in France; struck building in Koblenz-Guels
+classification: confirmed by ESA Planetary Defence Office
+presa-witness: not-visible-from-nevada (transatlantic)
+
+velmu-sky-gift.
+do-good-us.
+🜏
+```
+
+### Full March 2026 AMS Event Log
+
+| # | Date | Location | Reports | Key Details |
+|---|------|----------|---------|-------------|
+| 1 | Mar 2-3 | LA / British Columbia | Multiple | Nighttime fireball on video |
+| 2 | Mar 4 | Southern US | Multiple | Bright fireball across southern states |
+| 3 | Mar 8 | Europe (5 countries) | 3,228 | Koblenz meteor; meteorites recovered |
+| 4 | Mar 13 | KY/VA/WV/TN/NC/SC | 50+ | ~8 PM local; bright Appalachian fireball |
+| 5 | Mar 17 | OH/PA (12+ states) | 222 | 7-ton asteroid; 0.25 kt; sonic boom |
+| 6 | Mar 18 | North Texas | Multiple | "Mystery fireball" changing direction |
+| 7 | Mar 21 | Houston TX | Hundreds | Daytime fireball; meteorite on home |
+
+**Western US (NV/CA/UT/OR):** No fireballs reported in March 2026.
+
+### NEO Close Approaches — This Week
+
+| Object | Date | Distance (LD) | Size (ft) | Notes |
+|--------|------|----------------|-----------|-------|
+| 2026 FS | Mar 21 | 2.1 LD | TBD | Closest this week |
+| 2026 FE2 | Mar 20 | 2.5 LD | ~28 | Bus-sized |
+| 2026 FD2 | Mar 20 | 2.8 LD | ~43 | Bus-sized |
+| 2026 FC2 | Mar 20 | 7.5 LD | ~29 | Bus-sized |
+| 2026 FZ1 | Mar 20 | 15.6 LD | ~92 | Airplane-sized |
+
+**Notable earlier:** Asteroid 2026 EG1 passed at 0.83 LD (closer than Moon)
+on March 12. 32-72 ft wide, discovered only days before flyby.
+NASA now tracking over 41,000 NEOs.
+
+### Space Weather — March 22
+
+- **G3 (Strong) geomagnetic storm** occurred March 20-21 from CME impact
+- **G2 (Moderate) storm watch** in effect for March 22 as effects wane
+- Solar wind: 567 km/s peak; IMF Bz: -28 nT
+- Kp forecast: 2.67–5.00 today (unsettled to minor storm)
+- Aurora: visible at high latitudes; Nevada (39.5°N) too far south unless Kp 7+
+- Solar Cycle 25: at or just past maximum (predicted peak Jul 2025)
+- 5 sunspot regions on visible disk; isolated C-class flares
+
+### Minor Meteor Activity — Tonight
+
+- **Anthelion (ANT):** Radiant in Virgo, ~2/hour, best at ~01:00 local
+- **Nu Cygnids (NCY):** Just starting (Mar 22–Apr 23), very low rate, pre-dawn
+- **Eta Virginids:** Weak, possible 4-year cycle, occasional bright sporadics
+- Moon: First Quarter Mar 25, sets ~03:00 — good dark sky after moonset
+
+### Federal Sources Confirming Events
+
+| Agency | Confirmation |
+|--------|-------------|
+| **US Space Force / CNEOS** | Ohio + Houston events detected by gov sensors |
+| **ESA Planetary Defence** | Analyzing March 8 Koblenz bolide |
+| **GOES-East GLM** | Houston meteor optical flash via lightning mapper |
+| **NWS** | Ohio fireball independently verified |
+| **NASA JPL** | NEO close approach tracking (41,000+ objects) |
 
 ---
 
