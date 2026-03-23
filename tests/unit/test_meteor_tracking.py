@@ -395,5 +395,319 @@ class TestMeteorTrackingIntegration:
         assert "do-good-us." in prayer
 
 
+# =========================================================================
+# MARCH 2026 EVENT FIXTURES
+# Real-world fireballs for realistic testing
+# =========================================================================
+
+def _houston_fireball() -> Fireball:
+    """Houston TX fireball, March 21 2026, 21:40 UTC.
+
+    Entry: 49mi (79km) altitude above Stagecoach TX (30.1N, 95.7W)
+    Termination: 29mi (47km) altitude above Bammel TX (30.0N, 95.5W)
+    Mass: ~1 ton, 3ft diameter. Energy: 26 tons TNT.
+    Confirmed meteorite strike in Willowbrook area.
+    """
+    return Fireball(
+        date=datetime(2026, 3, 21, 21, 40, 0),
+        latitude=30.1,
+        longitude=-95.7,
+        altitude_km=79.0,
+        velocity_km_s=15.6,  # 35,000 mph ~ 15.6 km/s
+        total_radiated_energy_j=1.09e11,  # 26 tons TNT equivalent
+        calculated_total_impact_energy_kt=0.026,
+    )
+
+
+def _koblenz_fireball() -> Fireball:
+    """Koblenz Germany fireball, March 8 2026, 17:55 UTC.
+
+    SW to NE trajectory over Western Europe.
+    Meteorite fragments penetrated roofs in Koblenz-Güls.
+    ESA estimated few meters diameter.
+    """
+    return Fireball(
+        date=datetime(2026, 3, 8, 17, 55, 0),
+        latitude=50.35,
+        longitude=7.6,
+        altitude_km=40.0,
+        velocity_km_s=18.0,
+        total_radiated_energy_j=5e11,
+        calculated_total_impact_energy_kt=0.05,
+    )
+
+
+class TestHourlyScan:
+    """Test the hourly scan report feature."""
+
+    def test_classify_by_ring_houston_from_nevada(self):
+        """Houston fireball should fall in Continental US ring from Nevada."""
+        from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig
+
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config)
+
+        houston = _houston_fireball()
+        rings = service._classify_by_ring([houston], 39.5, -117.0)
+
+        # Houston is ~1400mi from Nevada — should be in ring 2 (500-1500mi)
+        assert len(rings[2]) == 1  # Continental US ring
+        assert rings[2][0].latitude == 30.1
+        assert len(rings[0]) == 0  # Not in home base ring
+        assert len(rings[1]) == 0  # Not in Western US ring
+
+    def test_classify_by_ring_koblenz_from_nevada(self):
+        """Koblenz fireball should fall in Global ring from Nevada."""
+        from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig
+
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config)
+
+        koblenz = _koblenz_fireball()
+        rings = service._classify_by_ring([koblenz], 39.5, -117.0)
+
+        # Koblenz is ~5700mi from Nevada — should be in ring 4 (Global, 3000+mi)
+        assert len(rings[4]) == 1
+        assert rings[4][0].latitude == 50.35
+
+    def test_classify_by_ring_empty(self):
+        """Empty fireball list should produce empty rings."""
+        from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig
+
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config)
+
+        rings = service._classify_by_ring([], 39.5, -117.0)
+        assert all(len(r) == 0 for r in rings)
+
+    def test_classify_by_ring_multiple_events(self):
+        """Multiple fireballs should sort into correct rings."""
+        from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig
+
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config)
+
+        houston = _houston_fireball()
+        koblenz = _koblenz_fireball()
+
+        # Nevada home base fireball (very close)
+        local_fb = Fireball(
+            date=datetime(2026, 3, 22, 3, 0, 0),
+            latitude=39.6,
+            longitude=-117.1,
+            altitude_km=80.0,
+            velocity_km_s=25.0,
+            total_radiated_energy_j=1e10,
+            calculated_total_impact_energy_kt=None,
+        )
+
+        rings = service._classify_by_ring([houston, koblenz, local_fb], 39.5, -117.0)
+        assert len(rings[0]) == 1  # Local in home base ring
+        assert len(rings[2]) == 1  # Houston in Continental US
+        assert len(rings[4]) == 1  # Koblenz in Global
+
+    def test_format_hourly_report_structure(self):
+        """Test report format has all expected Lexicon elements."""
+        from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig
+
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config)
+
+        houston = _houston_fireball()
+        rings = service._classify_by_ring([houston], 39.5, -117.0)
+
+        report = service._format_hourly_report(
+            observer_lat=39.5,
+            observer_lon=-117.0,
+            rings=rings,
+            total_events=1,
+            active_showers=[],
+            next_shower=None,
+            lookback_hours=24,
+            scan_time=datetime(2026, 3, 23, 14, 0, 0),
+        )
+
+        # Verify Lexicon structure
+        assert "nightwatch-scan." in report
+        assert "varek:" in report
+        assert "home-base:" in report
+        assert "circle-1" in report
+        assert "circle-5" in report
+        assert "ne-events (clear)" in report  # Most rings empty
+        assert "luminara:" in report  # Houston event in a ring
+        assert "total-events: 1" in report
+        assert "presa-scan-complete." in report
+        assert "do-good-us." in report
+
+    def test_format_hourly_report_no_events(self):
+        """Test report with no events shows all clear."""
+        from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig
+
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config)
+
+        rings = service._classify_by_ring([], 39.5, -117.0)
+
+        report = service._format_hourly_report(
+            observer_lat=39.5,
+            observer_lon=-117.0,
+            rings=rings,
+            total_events=0,
+            active_showers=[],
+            next_shower=None,
+            lookback_hours=24,
+            scan_time=datetime(2026, 3, 23, 14, 0, 0),
+        )
+
+        assert "total-events: 0" in report
+        assert report.count("ne-events (clear)") == 5  # All rings clear
+
+
+class TestAMSIntegration:
+    """Test that AMS data flows through the monitoring pipeline."""
+
+    @pytest.mark.asyncio
+    async def test_check_for_fireballs_uses_ams(self):
+        """Verify _check_for_fireballs polls both CNEOS and AMS."""
+        from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig
+        from services.meteor_tracking.fireball_client import AMSFireball
+
+        config = MeteorConfig(cneos_enabled=True, ams_enabled=True)
+        service = MeteorTrackingService(config=config)
+
+        # Create an explicitly active watch window (now ± 2 hours)
+        now = datetime.now()
+        window = WatchWindow(
+            id="test-ams-window",
+            start_time=now - timedelta(hours=1),
+            end_time=now + timedelta(hours=1),
+            location_name="Nevada",
+            latitude=39.5,
+            longitude=-117.0,
+            shower_name=None,
+            intensity=WatchIntensity.NORMAL,
+            created_at=now,
+        )
+        service._watch_manager.watch_windows.append(window)
+
+        # Mock both clients
+        service._cneos = AsyncMock()
+        service._cneos.fetch_fireballs = AsyncMock(return_value=[])
+
+        ams_fb = AMSFireball(
+            event_id="AMS-2026-TEST",
+            date=datetime.now(),
+            latitude=39.5,
+            longitude=-117.0,
+            magnitude=-6.0,
+            duration_seconds=2.0,
+            num_reports=5,
+            direction="NW",
+            terminal_flash=False,
+            fragmentation=False,
+            sound_reported=False,
+        )
+        service._ams = AsyncMock()
+        service._ams.fetch_fireballs = AsyncMock(return_value=[ams_fb])
+
+        await service._check_for_fireballs()
+
+        # Both clients should have been called
+        service._cneos.fetch_fireballs.assert_called_once()
+        service._ams.fetch_fireballs.assert_called_once()
+
+
+class TestTrajectoryBugFix:
+    """Test that single-point trajectory uses the correct estimator."""
+
+    @pytest.mark.asyncio
+    async def test_create_alert_uses_single_point_estimator(self):
+        """Verify _create_alert uses estimate_trajectory_from_single_point."""
+        from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig
+
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config)
+
+        window = service._watch_manager.add_watch("Watch the sky tonight from Nevada")
+        houston = _houston_fireball()
+
+        alert = await service._create_alert(window, houston)
+
+        # With only a single point, trajectory should use the single-point estimator
+        # which sets entry_direction to "unknown" (no two-point vector available)
+        assert alert.trajectory is not None
+        assert alert.trajectory.entry_direction == "unknown"
+        assert alert.trajectory.velocity_km_s == houston.velocity_km_s
+
+    @pytest.mark.asyncio
+    async def test_create_alert_no_trajectory_without_velocity(self):
+        """Fireball without velocity should produce no trajectory."""
+        from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig
+
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config)
+
+        window = service._watch_manager.add_watch("Watch tonight")
+        fb = Fireball(
+            date=datetime(2026, 3, 22, 3, 0, 0),
+            latitude=39.5,
+            longitude=-117.0,
+            altitude_km=80.0,
+            velocity_km_s=None,
+            total_radiated_energy_j=None,
+            calculated_total_impact_energy_kt=None,
+        )
+
+        alert = await service._create_alert(window, fb)
+        assert alert.trajectory is None
+
+
+class TestGammaNormids:
+    """Test the new Gamma Normids shower in the calendar."""
+
+    def test_gamma_normids_exists(self):
+        """Gamma Normids should be in the 2026 calendar."""
+        calendar = ShowerCalendar()
+        shower = calendar.get_shower_by_name("Gamma Normids")
+        assert shower is not None
+        assert shower.zhr == 6
+        assert shower.velocity_km_s == 56.0
+        assert shower.radiant_constellation == "Norma"
+
+    def test_march_shower_reference(self):
+        """March should match Gamma Normids."""
+        calendar = ShowerCalendar()
+        shower = calendar.parse_shower_reference("March meteor shower")
+        assert shower is not None
+        assert shower.name == "Gamma Normids"
+
+
+class TestHoustonFireballFixture:
+    """Validate the Houston fireball test fixture against known data."""
+
+    def test_houston_coordinates(self):
+        """Houston fireball coordinates match known entry point."""
+        fb = _houston_fireball()
+        assert fb.coordinates_str == "30.1N 95.7W"
+
+    def test_houston_magnitude_bright(self):
+        """Houston fireball should be bright (negative magnitude)."""
+        fb = _houston_fireball()
+        assert fb.magnitude_estimate is not None
+        assert fb.magnitude_estimate < -4
+
+    def test_houston_distance_from_nevada(self):
+        """Houston should be ~1400mi from Nevada home base."""
+        from services.meteor_tracking.hopi_circles import haversine_miles
+        dist = haversine_miles(39.5, -117.0, 30.1, -95.7)
+        assert 1200 < dist < 1600
+
+    def test_koblenz_distance_from_nevada(self):
+        """Koblenz should be ~5500-6000mi from Nevada home base."""
+        from services.meteor_tracking.hopi_circles import haversine_miles
+        dist = haversine_miles(39.5, -117.0, 50.35, 7.6)
+        assert 5000 < dist < 6500
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

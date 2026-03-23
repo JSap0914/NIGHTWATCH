@@ -53,6 +53,18 @@ METEOR_SHOWERS_2026 = [
         notes="Sharp peak, only ~6 hours at maximum"
     ),
     MeteorShower(
+        name="Gamma Normids",
+        peak_start=date(2026, 3, 14),
+        peak_end=date(2026, 3, 15),
+        zhr=6,
+        radiant_ra=249.0,
+        radiant_dec=-50.0,
+        radiant_constellation="Norma",
+        velocity_km_s=56.0,
+        parent_body="Unknown",
+        notes="Best from Southern Hemisphere, weak but consistent"
+    ),
+    MeteorShower(
         name="Lyrids",
         peak_start=date(2026, 4, 21),
         peak_end=date(2026, 4, 22),

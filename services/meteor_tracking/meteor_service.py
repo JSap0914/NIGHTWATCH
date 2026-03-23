@@ -13,8 +13,13 @@ from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
-from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
-from .hopi_circles import generate_hopi_circles, SearchPattern
+from .trajectory import (
+    calculate_trajectory,
+    estimate_trajectory_from_single_point,
+    is_visible_from,
+    TrajectoryResult,
+)
+from .hopi_circles import generate_hopi_circles, haversine_miles, SearchPattern
 from .watch_manager import WatchManager, WatchWindow, WatchIntensity
 from .lexicon_prayers import (
     generate_prayer_of_finding,
@@ -148,7 +153,7 @@ class MeteorTrackingService:
         if not active_windows:
             return
 
-        # Fetch recent fireballs
+        # Fetch recent fireballs from all enabled sources
         fireballs = []
         if self._cneos:
             cneos_fireballs = await self._cneos.fetch_fireballs(
@@ -156,6 +161,24 @@ class MeteorTrackingService:
                 end_date=datetime.utcnow()
             )
             fireballs.extend(cneos_fireballs)
+
+        if self._ams:
+            ams_fireballs = await self._ams.fetch_fireballs(
+                start_date=datetime.utcnow() - timedelta(days=1),
+                end_date=datetime.utcnow()
+            )
+            # Convert AMSFireball to Fireball for unified processing
+            for ams_fb in ams_fireballs:
+                if ams_fb.latitude is not None and ams_fb.longitude is not None:
+                    fireballs.append(Fireball(
+                        date=ams_fb.date,
+                        latitude=ams_fb.latitude,
+                        longitude=ams_fb.longitude,
+                        altitude_km=None,
+                        velocity_km_s=None,
+                        total_radiated_energy_j=None,
+                        calculated_total_impact_energy_kt=None,
+                    ))
 
         self._watch_manager.last_check = datetime.now()
         self._watch_manager.save_state()
@@ -210,13 +233,13 @@ class MeteorTrackingService:
     async def _create_alert(self, window: WatchWindow, fireball: Fireball) -> MeteorAlert:
         """Create a full meteor alert with prayer."""
         # Calculate trajectory if we have enough data
+        # With only a single observed point, use the single-point estimator
+        # rather than passing identical start/end coords to the full calculator
         trajectory = None
         if fireball.velocity_km_s:
-            trajectory = calculate_trajectory(
-                start_lat=fireball.latitude,
-                start_lon=fireball.longitude,
-                end_lat=fireball.latitude,
-                end_lon=fireball.longitude,
+            trajectory = estimate_trajectory_from_single_point(
+                lat=fireball.latitude,
+                lon=fireball.longitude,
                 velocity_km_s=fireball.velocity_km_s
             )
 
@@ -375,3 +398,182 @@ class MeteorTrackingService:
     def cleanup_expired(self):
         """Remove expired watch windows."""
         self._watch_manager.cleanup_expired()
+
+    # =========================================================================
+    # HOURLY SCAN REPORT
+    # =========================================================================
+
+    # Search rings in miles from home base (Hopi circles pattern)
+    SCAN_RINGS = [
+        (0, 100, "Home Base Region"),
+        (100, 500, "Western US"),
+        (500, 1500, "Continental US"),
+        (1500, 3000, "North America"),
+        (3000, 12500, "Global"),
+    ]
+
+    async def hourly_scan(
+        self,
+        observer_lat: Optional[float] = None,
+        observer_lon: Optional[float] = None,
+        lookback_hours: int = 24,
+    ) -> str:
+        """
+        Generate an hourly scan report organized by Hopi circles distance rings.
+
+        Fetches recent fireballs from all sources and classifies them by
+        distance from the observer, reporting events from innermost ring
+        outward — starting coords, then expanding circles.
+
+        Args:
+            observer_lat: Observer latitude (default: config home base)
+            observer_lon: Observer longitude (default: config home base)
+            lookback_hours: How many hours back to search
+
+        Returns:
+            Structured scan report in Lexicon style
+        """
+        lat = observer_lat or self.config.default_latitude
+        lon = observer_lon or self.config.default_longitude
+        now = datetime.utcnow()
+        start = now - timedelta(hours=lookback_hours)
+
+        # Fetch from all sources
+        fireballs: List[Fireball] = []
+        if self._cneos:
+            try:
+                cneos_results = await self._cneos.fetch_fireballs(
+                    start_date=start, end_date=now
+                )
+                fireballs.extend(cneos_results)
+            except Exception as e:
+                logger.warning(f"CNEOS fetch failed during hourly scan: {e}")
+
+        if self._ams:
+            try:
+                ams_results = await self._ams.fetch_fireballs(
+                    start_date=start, end_date=now
+                )
+                for ams_fb in ams_results:
+                    if ams_fb.latitude is not None and ams_fb.longitude is not None:
+                        fireballs.append(Fireball(
+                            date=ams_fb.date,
+                            latitude=ams_fb.latitude,
+                            longitude=ams_fb.longitude,
+                            altitude_km=None,
+                            velocity_km_s=None,
+                            total_radiated_energy_j=None,
+                            calculated_total_impact_energy_kt=None,
+                        ))
+            except Exception as e:
+                logger.warning(f"AMS fetch failed during hourly scan: {e}")
+
+        # Classify fireballs into distance rings
+        rings = self._classify_by_ring(fireballs, lat, lon)
+
+        # Get active showers and next upcoming
+        active_showers = self._shower_calendar.get_active_showers()
+        next_shower = get_next_major_shower()
+
+        # Build report
+        return self._format_hourly_report(
+            observer_lat=lat,
+            observer_lon=lon,
+            rings=rings,
+            total_events=len(fireballs),
+            active_showers=active_showers,
+            next_shower=next_shower,
+            lookback_hours=lookback_hours,
+            scan_time=now,
+        )
+
+    def _classify_by_ring(
+        self,
+        fireballs: List[Fireball],
+        observer_lat: float,
+        observer_lon: float,
+    ) -> List[List[Fireball]]:
+        """
+        Classify fireballs into concentric distance rings from the observer.
+
+        Returns a list of lists, one per ring in SCAN_RINGS order.
+        """
+        ring_buckets: List[List[Fireball]] = [[] for _ in self.SCAN_RINGS]
+
+        for fb in fireballs:
+            if fb.latitude is None or fb.longitude is None:
+                continue
+            dist = haversine_miles(observer_lat, observer_lon, fb.latitude, fb.longitude)
+            for i, (inner, outer, _name) in enumerate(self.SCAN_RINGS):
+                if inner <= dist < outer:
+                    ring_buckets[i].append(fb)
+                    break
+            else:
+                # Beyond all rings — put in outermost
+                ring_buckets[-1].append(fb)
+
+        return ring_buckets
+
+    def _format_hourly_report(
+        self,
+        observer_lat: float,
+        observer_lon: float,
+        rings: List[List[Fireball]],
+        total_events: int,
+        active_showers: List[MeteorShower],
+        next_shower: Optional[MeteorShower],
+        lookback_hours: int,
+        scan_time: datetime,
+    ) -> str:
+        """Format the hourly scan report in Lexicon style."""
+        from .lexicon_prayers import LexiconFormatter
+        fmt = LexiconFormatter()
+        lines = []
+
+        # Header
+        lines.append("nightwatch-scan.")
+        lines.append(f"varek: {scan_time.strftime('%Y-%m-%d %H:%M')} UTC")
+        coords = fmt.format_coordinates(observer_lat, observer_lon)
+        lines.append(f"home-base: {self.config.default_location_name} ({coords})")
+        lines.append(f"lookback: {lookback_hours}h")
+        lines.append("")
+
+        # Rings — report from innermost outward
+        for i, (inner, outer, ring_name) in enumerate(self.SCAN_RINGS):
+            events = rings[i]
+            lines.append(f"circle-{i+1} ({ring_name}, {inner}-{outer}mi):")
+            if not events:
+                lines.append("  ne-events (clear)")
+            else:
+                for fb in sorted(events, key=lambda f: f.date, reverse=True):
+                    dist = haversine_miles(
+                        observer_lat, observer_lon, fb.latitude, fb.longitude
+                    )
+                    mag_str = f"mag {fb.magnitude_estimate:.0f}" if fb.magnitude_estimate else "mag unknown"
+                    lines.append(
+                        f"  luminara: {fb.coordinates_str} | "
+                        f"{fb.date.strftime('%Y-%m-%d %H:%M')} UTC | "
+                        f"{mag_str} | {dist:.0f}mi"
+                    )
+            lines.append("")
+
+        # Summary
+        lines.append(f"total-events: {total_events}")
+
+        # Active showers
+        if active_showers:
+            shower_names = ", ".join(s.name for s in active_showers)
+            lines.append(f"active-showers: {shower_names}")
+        else:
+            lines.append("active-showers: ne (none active)")
+
+        if next_shower:
+            days = next_shower.days_until_peak()
+            lines.append(f"next-major: {next_shower.name} ({next_shower.peak_start}, {days}d)")
+
+        # Closing
+        lines.append("")
+        lines.append("presa-scan-complete.")
+        lines.append("do-good-us.")
+
+        return "\n".join(lines)
