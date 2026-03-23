@@ -47,10 +47,22 @@ def get_fireball_clients():
     return CNEOSClient, Fireball, AMSClient, AMSFireball
 
 
+def get_neo_client():
+    """Get NEO close-approach client (requires aiohttp)."""
+    from .neo_client import SBDBCloseApproachClient, CloseApproach
+    return SBDBCloseApproachClient, CloseApproach
+
+
 def get_meteor_service():
     """Get meteor tracking service (requires aiohttp)."""
     from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
     return MeteorTrackingService, MeteorConfig, MeteorAlert
+
+
+def get_hourly_scanner():
+    """Get hourly scanner (requires aiohttp)."""
+    from .hourly_scanner import HourlyScanner, ScanResult, run_single_scan
+    return HourlyScanner, ScanResult, run_single_scan
 
 
 __all__ = [
@@ -79,5 +91,7 @@ __all__ = [
     'LexiconFormatter',
     # Lazy loaders
     'get_fireball_clients',
+    'get_neo_client',
     'get_meteor_service',
+    'get_hourly_scanner',
 ]

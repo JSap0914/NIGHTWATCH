@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .neo_client import SBDBCloseApproachClient, CloseApproach
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
@@ -41,6 +42,7 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    neo_enabled: bool = True  # Near-Earth Object close approach tracking
 
     # State persistence
     state_file: Optional[str] = None
@@ -85,6 +87,7 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._neo = SBDBCloseApproachClient() if self.config.neo_enabled else None
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -127,6 +130,8 @@ class MeteorTrackingService:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._neo:
+            await self._neo.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -351,6 +356,56 @@ class MeteorTrackingService:
         if shower.notes:
             lines.append(f"Notes: {shower.notes}")
 
+        return "\n".join(lines)
+
+    async def get_neo_status(self) -> str:
+        """
+        Get current near-Earth object close approach status.
+
+        Returns:
+            NEO close approach report
+        """
+        if not self._neo:
+            return "NEO tracking is disabled."
+
+        try:
+            today = await self._neo.fetch_today()
+            upcoming = await self._neo.fetch_close_approaches(
+                date_max=datetime.utcnow() + timedelta(days=7),
+                dist_max_ld=10.0,
+            )
+            phas = [a for a in upcoming if a.is_pha]
+        except Exception as e:
+            logger.error(f"NEO status fetch error: {e}")
+            return f"NEO data fetch failed: {e}"
+
+        lines = ["neo-status."]
+        lines.append(f"today-approaches: {len(today)}")
+        lines.append(f"week-approaches: {len(upcoming)} (within 10 LD)")
+
+        if phas:
+            lines.append(f"phas-approaching: {len(phas)}")
+            for pha in phas[:3]:
+                lines.append(f"  {pha.approach_summary}")
+        else:
+            lines.append("phas-approaching: ne (none within 10 LD)")
+
+        # Show closest approach this week
+        if upcoming:
+            closest = min(upcoming, key=lambda a: a.distance_ld)
+            lines.append("")
+            lines.append(f"closest-this-week: {closest.approach_summary}")
+
+        # Show notable objects
+        notable = [a for a in upcoming if a.is_notable]
+        if notable:
+            lines.append("")
+            lines.append(f"notable-objects: {len(notable)}")
+            for n in notable[:5]:
+                lines.append(f"  {n.lexicon_entry}")
+
+        lines.append("")
+        lines.append("velmu-sky.")
         return "\n".join(lines)
 
     async def check_now(self) -> str:

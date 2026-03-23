@@ -76,6 +76,24 @@ METEOR_TOOLS: List[Tool] = [
         category=ToolCategory.METEOR,
         parameters=[]
     ),
+
+    Tool(
+        name="get_neo_status",
+        description="Get near-Earth object close approach status. Shows asteroids and comets "
+                    "approaching Earth today and this week, including potentially hazardous "
+                    "asteroids (PHAs) and notable close approaches.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
+
+    Tool(
+        name="run_hourly_scan",
+        description="Run a full hourly sky patrol scan. Follows the structured pattern: "
+                    "starting coords, expanding Hopi circles outward, checking home bases, "
+                    "then looking forward to upcoming events. Returns a complete scan report.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
 ]
 
 
@@ -130,6 +148,10 @@ class MeteorToolHandler:
             return await self._check_for_fireballs()
         elif tool_name == "get_active_watch_windows":
             return await self._get_active_watch_windows()
+        elif tool_name == "get_neo_status":
+            return await self._get_neo_status()
+        elif tool_name == "run_hourly_scan":
+            return await self._run_hourly_scan()
         else:
             return f"Unknown meteor tool: {tool_name}"
 
@@ -244,3 +266,58 @@ class MeteorToolHandler:
             return response
 
         return f"{len(windows)} active watch windows covering {windows[0].location_name} and other locations."
+
+    async def _get_neo_status(self) -> str:
+        """Handle get_neo_status tool."""
+        status = await self.service.get_neo_status()
+
+        # Parse for voice
+        today_count = 0
+        week_count = 0
+        closest = None
+
+        for line in status.split('\n'):
+            if "today-approaches:" in line:
+                try:
+                    today_count = int(line.split(":")[1].strip())
+                except ValueError:
+                    pass
+            if "week-approaches:" in line:
+                try:
+                    week_count = int(line.split(":")[1].strip().split()[0])
+                except (ValueError, IndexError):
+                    pass
+            if "closest-this-week:" in line:
+                closest = line.split(":", 1)[1].strip()
+
+        parts = [f"{today_count} near-Earth objects approaching today"]
+        parts.append(f"{week_count} this week within 10 lunar distances")
+        if closest:
+            parts.append(f"Closest approach: {closest}")
+
+        return ". ".join(parts) + "."
+
+    async def _run_hourly_scan(self) -> str:
+        """Handle run_hourly_scan tool."""
+        try:
+            from services.meteor_tracking.hourly_scanner import HourlyScanner
+            scanner = HourlyScanner()
+            result = await scanner.run_scan()
+            await scanner.close()
+
+            events = result.total_events_detected
+            circles = len(result.circle_results)
+            bases = len(result.home_base_results)
+            neos = len(result.new_days.upcoming_neos) if result.new_days else 0
+
+            parts = [f"Hourly scan complete. {circles} circles scanned, {bases} home bases checked"]
+            if events > 0:
+                parts.append(f"{events} events detected")
+            else:
+                parts.append("No events detected in scan area")
+            if neos > 0:
+                parts.append(f"{neos} near-Earth objects tracked this week")
+
+            return ". ".join(parts) + "."
+        except Exception as e:
+            return f"Hourly scan encountered an error: {e}"
