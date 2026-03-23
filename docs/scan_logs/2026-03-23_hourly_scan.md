@@ -29,24 +29,54 @@ Next shower: Lyrids peak Apr 21-22, 2026 (29 days out).
 
 ### Fireball Events (last 7 days)
 
-#### EVENT 1: Ohio Daytime Fireball — March 17, 2026 09:00 ET (MAJOR)
-- **Starting coords:** Entry from NNW, traveling east of south
-- **Fragmentation point:** 41.24°N, 81.93°W (Valley City, OH), altitude 30 mi
-- **Mass:** ~7 tons, ~6 ft diameter asteroid
-- **Velocity:** 40,000 mph (17.9 km/s)
+#### EVENT 1: Ohio Daytime Fireball — March 17, 2026 13:57 UTC (MAJOR)
+- **Start:** ~50 mi altitude above Lake Erie, off Lorain, OH (41.5°N, 82.2°W)
+- **Fragmentation point:** 41.24°N, 81.93°W (Valley City, OH), altitude 48 km (30 mi)
+- **Entry vector:** NNW → SSE (southeast trajectory)
+- **Mass:** ~7 tons, ~1.8 m (6 ft) diameter, origin: asteroid belt
+- **Velocity:** 40,000-45,000 mph (64,000-72,000 km/h)
 - **Energy:** 250 tons TNT equivalent
+- **Duration:** ~7 seconds, brighter than Venus
 - **Effects:** Daytime-visible fireball, sonic boom across Cleveland metro
-- **METEORITES CONFIRMED:** Debris in Medina County, OH
-- **AMS reports:** Multiple states (OH, PA, VA, MD, WV)
+- **METEORITES CONFIRMED:** 10g fragment found in Medina County (suspected Eucrite). More fragments likely between Akron and Canton.
+- **Detection:** NOAA GOES-19 GLM, seismographs, NWS Cleveland
+- **AMS reports:** 200+ reports across 15 states + Canada
 
-#### EVENT 2: Texas Daytime Fireball — March 21, 2026 (afternoon)
-- **Starting coords:** Entry over southeastern Texas
-- **Fragmentation point:** ~29.76°N, 95.37°W (Houston area)
-- **Effects:** Daytime-visible, broke apart over Houston
-- **AMS reports:** 140+ reports across TX (Houston, Katy, College Station, San Antonio, Austin)
+#### EVENT 2: Houston/Texas Daytime Fireball — March 21, 2026 21:39 UTC (MAJOR)
+- **Start:** ~79 km altitude above Stagecoach, NW of Houston (30.2°N, 95.7°W)
+- **End:** ~47 km altitude above Bammel, W of Cypress Station (29.97°N, 95.52°W)
+- **Entry vector:** Southeast trajectory
+- **Mass:** ~1 ton, ~0.9 m (3 ft) diameter, sporadic meteoroid
+- **Velocity:** 56,000 km/h (35,000 mph)
+- **Energy:** 26 tons TNT equivalent
+- **Effects:** Afternoon daylight fireball, sonic booms rattled homes
+- **METEORITE IMPACT:** Radar-detected debris between Willowbrook and Northgate Crossing. A fragment struck a house in Ponderosa Forest.
+- **Detection:** GOES satellite Geostationary Lightning Mappers
+- **AMS reports:** 149 reports across south-central/southeastern TX
 - **Note:** Two daytime fireballs in 4 days — AMS says unprecedented in 20 years
 
-#### EVENT 3: Eastern US Fireball — March 13, 2026 00:51 UTC
+#### EVENT 3: Koblenz, Germany Meteorite — March 8, 2026 17:55 UTC (MAJOR)
+- **Airburst:** ~50 km altitude above Koblenz-Guls district (50.35°N, 7.55°E)
+- **Duration:** ~6 seconds
+- **Size:** Up to a few meters diameter
+- **METEORITE IMPACT:** 11 fragments recovered (6-161g each) from house roof/bedroom. Football-sized hole in roof.
+- **Classification:** Possibly HED (howardite-eucrite-diogenite) — under analysis
+- **Detection:** 2,806 sightings (IMO) across Belgium, France, Germany, Luxembourg, Netherlands
+- **Sonic booms:** Heard in Cochem-Zell area; rumbling 15-20 sec near Krastel
+- **Investigation:** ESA Planetary Defence + Karlsruhe Institute of Technology
+
+#### EVENT 4: Vancouver, BC Fireball — March 3, 2026 05:10 UTC
+- **Start:** ~98 km altitude above Coquitlam, BC (49.28°N, 122.79°W)
+- **End:** ~65 km altitude above Greenmantle Mountain, Garibaldi Provincial Park (49.85°N, 122.8°W)
+- **Entry vector:** Slightly east of north
+- **Velocity:** 33 km/s (119,000 km/h)
+- **Path length:** 71 km through upper atmosphere
+- **Size:** Estimated 10 cm to 1 m
+- **Brightness:** Bolide-class (extremely bright)
+- **Visibility range:** Comox to Merritt to Seattle, WA
+- **Potential meteorite zone:** Port Coquitlam to Pemberton (heavily forested/mountainous)
+
+#### EVENT 5: Eastern US Fireball — March 13, 2026 00:51 UTC
 - **Starting coords:** Eastern seaboard
 - **Coverage:** DE, GA, MD, NC, PA, TN, VA, WV
 - **AMS reports:** 57 reports
@@ -94,8 +124,10 @@ Next shower: Lyrids peak Apr 21-22, 2026 (29 days out).
 | Base | Coords | Role | Status |
 |------|--------|------|--------|
 | Nevada (Primary) | 39.5°N, 117.0°W | Observatory home | CLEAR — monitoring |
-| Medina County, OH | 41.24°N, 81.93°W | Meteorite fall zone | ACTIVE TRACE |
-| Houston, TX | 29.76°N, 95.37°W | Texas fireball zone | MONITORING |
+| Medina County, OH | 41.24°N, 81.93°W | Meteorite fall zone | ACTIVE TRACE — 10g eucrite fragment confirmed |
+| Houston, TX | 29.97°N, 95.52°W | Meteorite fall zone | ACTIVE TRACE — fragment struck house in Ponderosa Forest |
+| Koblenz, Germany | 50.35°N, 7.55°E | Meteorite fall zone | CONFIRMED — 11 fragments recovered from roof |
+| Vancouver, BC | 49.28°N, 122.79°W | Bolide fireball zone | MONITORING — forested potential meteorite zone |
 | Eastern Seaboard | 38.0°N, 78.0°W | March 13 fireball corridor | LOGGED |
 
 ---
@@ -106,7 +138,7 @@ Next shower: Lyrids peak Apr 21-22, 2026 (29 days out).
 - G1-G2 geomagnetic storm continuing — aurora watch active
 - No major NEO approaches today
 - Monitor for Medina County meteorite recovery reports
-- Texas fireball follow-up — any debris confirmed?
+- Texas fireball follow-up — meteorite struck house in Ponderosa Forest, radar debris field active
 
 ### This Week (March 24-29)
 - Geomagnetic activity expected to ease by March 24
@@ -126,12 +158,13 @@ Next shower: Lyrids peak Apr 21-22, 2026 (29 days out).
 ## SCAN SUMMARY
 
 ```
-events-found: 7 (3 fireballs, 4 NEO approaches)
-active-storms: G1-G2 geomagnetic
-meteorites-confirmed: 1 (Medina County, OH)
+events-found: 10 (5 fireballs, 4 NEO approaches, 1 geomagnetic storm)
+active-storms: G1-G2 geomagnetic (G3 observed yesterday)
+meteorites-confirmed: 3 (Medina County OH, Ponderosa Forest TX, Koblenz Germany)
 hopi-circles-traced: 1 (Ohio event, 4 circles to 80mi)
-home-bases-active: 4
+home-bases-active: 6
 next-major: Lyrids 2026-04-21
+month-assessment: EXCEPTIONALLY ACTIVE — 4 major fireballs in 20 days, 3 confirmed meteorite falls
 ```
 
 velmu-sky-gift.
@@ -145,5 +178,12 @@ Sources:
 - NASA JPL Asteroid Watch: https://www.jpl.nasa.gov/asteroid-watch/
 - American Meteor Society Reports: https://fireball.amsmeteors.org/members/imo_view/browse_reports
 - NOAA Space Weather: https://www.swpc.noaa.gov/
+- ESA NEO Coordination Centre: https://neo.ssa.esa.int/
 - CNN Ohio Fireball: https://edition.cnn.com/2026/03/17/weather/fireball-meteor-boom-ohio-cleveland-climate
-- NBC Texas Meteor: https://www.nbcnews.com/science/science-news/meteor-texas-sonic-booms-rcna264622
+- Live Science Ohio Fireball: https://www.livescience.com/space/meteoroids/rare-daytime-fireball-meteor-creates-powerful-sonic-boom-as-7-ton-space-rock-explodes-above-eastern-us
+- The Watchers Houston Fireball: https://watchers.news/2026/03/22/nasa-confirms-daylight-fireball-houston-possible-meteorite-house-march-21-2026/
+- ABC News Houston Meteor: https://abcnews.com/US/1-ton-meteor-streaks-texas-sky-breaking-fireball/story?id=131307190
+- The Watchers Koblenz Meteorite: https://watchers.news/2026/03/09/meteorite-damages-homes-koblenz-germany-fireball-march-8-2026/
+- ESA Koblenz Analysis: https://www.esa.int/Space_Safety/Planetary_Defence/ESA_analysing_fireball_over_Europe_on_8_March_2026
+- CBC Vancouver Fireball: https://www.cbc.ca/news/canada/british-columbia/meteor-fireball-witnessed-b-c-9.7114116
+- Newsweek Asteroid 2026 EG1: https://www.newsweek.com/nasa-tracking-bus-sized-asteroid-approaching-earth-tomorrow-2026-eg1-11665690
