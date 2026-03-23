@@ -57,6 +57,12 @@ def get_close_approach_client():
     return CADClient, CloseApproach, ThreatLevel, generate_approach_prayer, fetch_upcoming_approaches, estimate_diameter_from_h
 
 
+def get_neo_feed_client():
+    """Get NASA NEO Feed API client (requires aiohttp)."""
+    from .neo_feed_client import NEOFeedClient
+    return NEOFeedClient
+
+
 def get_meteor_service():
     """Get meteor tracking service (requires aiohttp)."""
     from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
@@ -90,5 +96,6 @@ __all__ = [
     # Lazy loaders
     'get_fireball_clients',
     'get_close_approach_client',
+    'get_neo_feed_client',
     'get_meteor_service',
 ]
