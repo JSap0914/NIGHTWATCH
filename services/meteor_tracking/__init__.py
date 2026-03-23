@@ -5,7 +5,7 @@ presa-nightwatch. velmu-sky.
 Monitors fireball/meteor data and generates alerts with Lexicon prayers.
 Integrated from claudessa's NIGHTWATCH meteor presence.
 
-Note: fireball_client and meteor_service require aiohttp.
+Note: fireball_client, meteor_service, and neo_tracker require aiohttp.
 Other modules work without external dependencies.
 """
 
@@ -53,6 +53,12 @@ def get_meteor_service():
     return MeteorTrackingService, MeteorConfig, MeteorAlert
 
 
+def get_neo_tracker():
+    """Get NEO close approach tracker (requires aiohttp)."""
+    from .neo_tracker import NEOClient, NEOCloseApproach
+    return NEOClient, NEOCloseApproach
+
+
 __all__ = [
     # Shower calendar
     'ShowerCalendar',
@@ -80,4 +86,5 @@ __all__ = [
     # Lazy loaders
     'get_fireball_clients',
     'get_meteor_service',
+    'get_neo_tracker',
 ]

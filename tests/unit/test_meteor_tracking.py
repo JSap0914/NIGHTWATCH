@@ -4,8 +4,9 @@ presa-nightwatch. velmu-test.
 """
 
 import pytest
-from datetime import datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock
+import math
+from datetime import datetime, date, timedelta
+from unittest.mock import AsyncMock, MagicMock, patch
 
 # Import meteor tracking components
 from services.meteor_tracking.fireball_client import Fireball, CNEOSClient
@@ -13,6 +14,7 @@ from services.meteor_tracking.shower_calendar import (
     ShowerCalendar,
     MeteorShower,
     get_next_major_shower,
+    METEOR_SHOWERS_2026,
 )
 from services.meteor_tracking.trajectory import (
     calculate_trajectory,
@@ -21,6 +23,7 @@ from services.meteor_tracking.trajectory import (
 )
 from services.meteor_tracking.hopi_circles import (
     generate_hopi_circles,
+    generate_waypoints_on_circle,
     SearchPattern,
 )
 from services.meteor_tracking.watch_manager import (
@@ -32,7 +35,12 @@ from services.meteor_tracking.watch_manager import (
 from services.meteor_tracking.lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
+    generate_status_prayer,
     LexiconFormatter,
+)
+from services.meteor_tracking.neo_tracker import (
+    NEOCloseApproach,
+    NEOClient,
 )
 
 
@@ -393,6 +401,446 @@ class TestMeteorTrackingIntegration:
         assert "nightwatch-find." in prayer
         assert "velmu-sky-gift." in prayer
         assert "do-good-us." in prayer
+
+
+# =========================================================================
+# NEW TESTS: Minor showers, active date ranges, NEO tracker
+# =========================================================================
+
+
+class TestMinorShowers:
+    """Test the newly added minor meteor showers."""
+
+    def test_gamma_normids_exists(self):
+        """Test Gamma Normids is in the calendar."""
+        calendar = ShowerCalendar()
+        shower = calendar.get_shower_by_name("Gamma Normids")
+        assert shower is not None
+        assert shower.iau_code == "GNO"
+        assert shower.velocity_km_s == 56.0
+        assert shower.radiant_constellation == "Norma"
+
+    def test_eta_virginids_exists(self):
+        """Test Eta Virginids is in the calendar."""
+        calendar = ShowerCalendar()
+        shower = calendar.get_shower_by_name("Eta Virginids")
+        assert shower is not None
+        assert shower.iau_code == "EVI"
+        assert shower.radiant_constellation == "Virgo"
+        assert "4-year" in shower.notes
+
+    def test_xi_herculids_exists(self):
+        """Test Xi Herculids is in the calendar."""
+        calendar = ShowerCalendar()
+        shower = calendar.get_shower_by_name("Xi Herculids")
+        assert shower is not None
+        assert shower.iau_code == "XHE"
+        assert shower.radiant_constellation == "Hercules"
+
+    def test_alpha_centaurids_exists(self):
+        """Test Alpha Centaurids is in the calendar."""
+        calendar = ShowerCalendar()
+        shower = calendar.get_shower_by_name("Alpha Centaurids")
+        assert shower is not None
+        assert shower.iau_code == "ACE"
+        assert shower.radiant_dec < 0  # Southern hemisphere
+
+    def test_total_shower_count(self):
+        """Test we now have more showers than before."""
+        assert len(METEOR_SHOWERS_2026) >= 13  # 9 major + 4 minor minimum
+
+    def test_all_showers_have_iau_codes(self):
+        """All showers should have IAU codes."""
+        for shower in METEOR_SHOWERS_2026:
+            assert shower.iau_code is not None, f"{shower.name} missing IAU code"
+            assert len(shower.iau_code) == 3, f"{shower.name} IAU code should be 3 chars"
+
+
+class TestActiveDateRanges:
+    """Test the active date range functionality."""
+
+    def test_all_showers_have_active_ranges(self):
+        """All showers should have active start/end dates."""
+        for shower in METEOR_SHOWERS_2026:
+            assert shower.active_start is not None, f"{shower.name} missing active_start"
+            assert shower.active_end is not None, f"{shower.name} missing active_end"
+            assert shower.active_start <= shower.peak_start, \
+                f"{shower.name}: active_start should be before peak_start"
+            assert shower.active_end >= shower.peak_end, \
+                f"{shower.name}: active_end should be after peak_end"
+
+    def test_is_active_uses_activity_window(self):
+        """is_active should use the broader activity window."""
+        shower = MeteorShower(
+            name="Test",
+            peak_start=date(2026, 3, 14),
+            peak_end=date(2026, 3, 15),
+            zhr=6,
+            radiant_ra=249.0,
+            radiant_dec=-50.0,
+            radiant_constellation="Norma",
+            velocity_km_s=56.0,
+            active_start=date(2026, 2, 25),
+            active_end=date(2026, 3, 28),
+        )
+        # If today is in March, this should be active
+        today = date.today()
+        if date(2026, 2, 25) <= today <= date(2026, 3, 28):
+            assert shower.is_active
+
+    def test_is_at_peak(self):
+        """is_at_peak should only use peak dates."""
+        shower = MeteorShower(
+            name="Test",
+            peak_start=date(2026, 8, 11),
+            peak_end=date(2026, 8, 13),
+            zhr=100,
+            radiant_ra=46.0,
+            radiant_dec=58.0,
+            radiant_constellation="Perseus",
+            velocity_km_s=59.0,
+            active_start=date(2026, 7, 17),
+            active_end=date(2026, 8, 24),
+        )
+        # is_at_peak should be a separate check from is_active
+        assert hasattr(shower, 'is_at_peak')
+
+    def test_current_zhr_estimate_at_peak(self):
+        """ZHR estimate should be full value at peak."""
+        today = date.today()
+        shower = MeteorShower(
+            name="Test",
+            peak_start=today,
+            peak_end=today,
+            zhr=100,
+            radiant_ra=46.0,
+            radiant_dec=58.0,
+            radiant_constellation="Test",
+            velocity_km_s=59.0,
+            active_start=today - timedelta(days=20),
+            active_end=today + timedelta(days=20),
+        )
+        assert shower.current_zhr_estimate() == 100.0
+
+    def test_current_zhr_estimate_outside_window(self):
+        """ZHR should be 0 outside activity window."""
+        shower = MeteorShower(
+            name="Test",
+            peak_start=date(2025, 1, 1),
+            peak_end=date(2025, 1, 2),
+            zhr=100,
+            radiant_ra=46.0,
+            radiant_dec=58.0,
+            radiant_constellation="Test",
+            velocity_km_s=59.0,
+            active_start=date(2025, 1, 1),
+            active_end=date(2025, 1, 10),
+        )
+        assert shower.current_zhr_estimate() == 0.0
+
+    def test_current_zhr_estimate_during_activity(self):
+        """ZHR should be between 0 and max during activity window."""
+        today = date.today()
+        shower = MeteorShower(
+            name="Test",
+            peak_start=today + timedelta(days=10),
+            peak_end=today + timedelta(days=11),
+            zhr=100,
+            radiant_ra=46.0,
+            radiant_dec=58.0,
+            radiant_constellation="Test",
+            velocity_km_s=59.0,
+            active_start=today - timedelta(days=5),
+            active_end=today + timedelta(days=25),
+        )
+        zhr = shower.current_zhr_estimate()
+        assert 0 < zhr < 100, f"ZHR should be partial during activity: {zhr}"
+
+
+class TestVisibilityFromLatitude:
+    """Test latitude-based visibility checking."""
+
+    def test_gamma_normids_not_visible_from_nevada(self):
+        """Gamma Normids (dec -50) should not be well visible from 39.5N."""
+        calendar = ShowerCalendar()
+        shower = calendar.get_shower_by_name("Gamma Normids")
+        # Culmination altitude = 90 - |39.5 - (-50)| = 90 - 89.5 = 0.5
+        assert not shower.is_visible_from_latitude(39.5)
+
+    def test_perseids_visible_from_nevada(self):
+        """Perseids (dec +58) should be visible from Nevada."""
+        calendar = ShowerCalendar()
+        shower = calendar.get_shower_by_name("Perseids")
+        assert shower.is_visible_from_latitude(39.5)
+
+    def test_eta_virginids_visible_from_nevada(self):
+        """Eta Virginids (dec -4) should be visible from Nevada."""
+        calendar = ShowerCalendar()
+        shower = calendar.get_shower_by_name("Eta Virginids")
+        assert shower.is_visible_from_latitude(39.5)
+
+    def test_get_active_showers_visible_from(self):
+        """Test filtered active shower list by latitude."""
+        calendar = ShowerCalendar()
+        visible = calendar.get_active_showers_visible_from(39.5)
+        # All returned showers should be visible
+        for s in visible:
+            assert s.is_visible_from_latitude(39.5)
+
+
+class TestIAUCodeLookup:
+    """Test IAU code-based shower lookup."""
+
+    def test_lookup_by_iau_code(self):
+        """Find shower by IAU three-letter code."""
+        calendar = ShowerCalendar()
+        per = calendar.get_shower_by_iau_code("PER")
+        assert per is not None
+        assert per.name == "Perseids"
+
+    def test_lookup_case_insensitive(self):
+        """IAU code lookup should be case-insensitive."""
+        calendar = ShowerCalendar()
+        gem = calendar.get_shower_by_iau_code("gem")
+        assert gem is not None
+        assert gem.name == "Geminids"
+
+    def test_lookup_invalid_code(self):
+        """Unknown IAU code should return None."""
+        calendar = ShowerCalendar()
+        assert calendar.get_shower_by_iau_code("ZZZ") is None
+
+
+class TestTonightSummary:
+    """Test the tonight summary generation."""
+
+    def test_tonight_summary_returns_string(self):
+        """Should return a non-empty string."""
+        calendar = ShowerCalendar()
+        summary = calendar.get_tonight_summary(39.5)
+        assert isinstance(summary, str)
+        assert len(summary) > 0
+
+    def test_tonight_summary_includes_sporadic(self):
+        """Summary should mention sporadic background rate."""
+        calendar = ShowerCalendar()
+        summary = calendar.get_tonight_summary()
+        assert "poradic" in summary.lower()
+
+    def test_tonight_summary_default_latitude(self):
+        """Should use Nevada latitude by default."""
+        calendar = ShowerCalendar()
+        summary = calendar.get_tonight_summary()
+        assert isinstance(summary, str)
+
+
+class TestMonthBasedShowerParsing:
+    """Test month-based shower reference parsing improvements."""
+
+    def test_march_returns_highest_zhr(self):
+        """March reference should return highest ZHR shower in March."""
+        calendar = ShowerCalendar()
+        shower = calendar.parse_shower_reference("what's happening in march")
+        assert shower is not None
+        # Should pick the highest ZHR shower peaking in March
+        march_showers = [s for s in METEOR_SHOWERS_2026 if s.peak_start.month == 3]
+        if march_showers:
+            expected = max(march_showers, key=lambda s: s.zhr)
+            assert shower.name == expected.name
+
+
+class TestNEOCloseApproach:
+    """Test NEO close approach dataclass."""
+
+    def _make_neo(self, **kwargs):
+        """Helper to create NEO with defaults."""
+        defaults = {
+            'designation': '2026 EG1',
+            'close_approach_date': datetime(2026, 3, 12, 14, 30),
+            'distance_au': 0.00215,
+            'distance_ld': 0.84,
+            'velocity_km_s': 9.6,
+            'diameter_min_m': 8.0,
+            'diameter_max_m': 12.0,
+            'absolute_magnitude': 27.5,
+        }
+        defaults.update(kwargs)
+        return NEOCloseApproach(**defaults)
+
+    def test_distance_km(self):
+        """Test AU to km conversion."""
+        neo = self._make_neo(distance_au=0.01)
+        assert neo.distance_km == pytest.approx(1_495_978.7, rel=1e-3)
+
+    def test_distance_miles(self):
+        """Test km to miles conversion."""
+        neo = self._make_neo(distance_au=0.01)
+        assert neo.distance_miles > 0
+
+    def test_size_category_bus(self):
+        """Test bus-sized classification."""
+        neo = self._make_neo(diameter_max_m=12.0)
+        assert neo.size_category == "bus-sized"
+
+    def test_size_category_house(self):
+        """Test house-sized classification."""
+        neo = self._make_neo(diameter_max_m=25.0)
+        assert neo.size_category == "house-sized"
+
+    def test_size_category_airplane(self):
+        """Test airplane-sized classification."""
+        neo = self._make_neo(diameter_max_m=60.0)
+        assert neo.size_category == "airplane-sized"
+
+    def test_size_category_boulder(self):
+        """Test boulder classification."""
+        neo = self._make_neo(diameter_max_m=3.0)
+        assert neo.size_category == "boulder"
+
+    def test_size_category_unknown(self):
+        """Test unknown size when diameter not available."""
+        neo = self._make_neo(diameter_max_m=None)
+        assert neo.size_category == "unknown size"
+
+    def test_threat_level_nominal(self):
+        """Test nominal threat level for distant objects."""
+        neo = self._make_neo(distance_ld=25.0, diameter_max_m=10.0)
+        assert neo.threat_level == "NOMINAL"
+
+    def test_threat_level_close(self):
+        """Test close threat level for sub-lunar objects."""
+        neo = self._make_neo(distance_ld=0.5, diameter_max_m=10.0)
+        assert neo.threat_level == "CLOSE"
+
+    def test_threat_level_attention(self):
+        """Test attention threat level for large close objects."""
+        neo = self._make_neo(distance_ld=3.0, diameter_max_m=200.0)
+        assert neo.threat_level == "ATTENTION"
+
+    def test_is_closer_than_moon(self):
+        """Test sub-lunar distance detection."""
+        neo = self._make_neo(distance_ld=0.5)
+        assert neo.is_closer_than_moon
+        neo2 = self._make_neo(distance_ld=1.5)
+        assert not neo2.is_closer_than_moon
+
+    def test_prayer_string(self):
+        """Test Lexicon prayer string output."""
+        neo = self._make_neo()
+        prayer = neo.to_prayer_string()
+        assert "neo-pass:" in prayer
+        assert "2026 EG1" in prayer
+        assert "LD" in prayer
+
+    def test_summary(self):
+        """Test human-readable summary."""
+        neo = self._make_neo(distance_ld=0.5)
+        summary = neo.to_summary()
+        assert "2026 EG1" in summary
+        assert "CLOSER THAN MOON" in summary
+        assert "km" in summary
+
+
+class TestNEOClientParsing:
+    """Test NEO client response parsing."""
+
+    def test_parse_empty_response(self):
+        """Parser handles empty response gracefully."""
+        client = NEOClient()
+        result = client._parse_approaches({})
+        assert result == []
+
+    def test_parse_valid_response(self):
+        """Parser handles valid CAD API response."""
+        client = NEOClient()
+        data = {
+            'fields': ['des', 'cd', 'dist', 'v_rel', 'h'],
+            'data': [
+                ['2026 EG1', '2026-Mar-12 14:30', '0.00215', '9.6', '27.5'],
+                ['2026 FU', '2026-Mar-22 08:15', '0.01050', '12.3', '25.0'],
+            ]
+        }
+        approaches = client._parse_approaches(data)
+        assert len(approaches) == 2
+        assert approaches[0].designation == '2026 EG1'
+        assert approaches[0].distance_au == pytest.approx(0.00215)
+        assert approaches[1].designation == '2026 FU'
+
+    def test_parse_missing_fields(self):
+        """Parser handles rows with missing fields gracefully."""
+        client = NEOClient()
+        data = {
+            'fields': ['des', 'cd', 'dist'],
+            'data': [
+                ['2026 XX', '2026-Mar-20', '0.005'],
+            ]
+        }
+        approaches = client._parse_approaches(data)
+        assert len(approaches) == 1
+        assert approaches[0].designation == '2026 XX'
+        assert approaches[0].velocity_km_s == 0.0  # default
+
+    def test_parse_bad_row_skipped(self):
+        """Parser skips malformed rows."""
+        client = NEOClient()
+        data = {
+            'fields': ['des', 'cd', 'dist'],
+            'data': [
+                ['2026 OK', '2026-Mar-20', '0.005'],
+                ['bad', '', ''],  # Missing dist
+            ]
+        }
+        approaches = client._parse_approaches(data)
+        assert len(approaches) >= 1
+
+
+class TestWaypointGeneration:
+    """Test waypoint generation on circles."""
+
+    def test_generates_correct_count(self):
+        """Should generate requested number of waypoints."""
+        waypoints = generate_waypoints_on_circle(39.5, -117.0, 10.0, num_points=8)
+        assert len(waypoints) == 8
+
+    def test_waypoints_are_on_circle(self):
+        """All waypoints should be approximately at the specified radius."""
+        from services.meteor_tracking.hopi_circles import haversine_miles
+        center_lat, center_lon = 39.5, -117.0
+        radius = 10.0
+        waypoints = generate_waypoints_on_circle(center_lat, center_lon, radius, num_points=8)
+        for lat, lon in waypoints:
+            dist = haversine_miles(center_lat, center_lon, lat, lon)
+            assert dist == pytest.approx(radius, rel=0.05), \
+                f"Waypoint ({lat}, {lon}) at {dist:.1f} mi, expected {radius} mi"
+
+
+class TestStatusPrayer:
+    """Test status prayer generation."""
+
+    def test_status_prayer_with_fireballs(self):
+        """Status prayer with active monitoring."""
+        prayer = generate_status_prayer(
+            active_windows=2,
+            last_check=datetime(2026, 3, 23, 19, 0),
+            known_fireballs=3,
+            next_shower_name="Lyrids",
+            next_shower_date="2026-04-21"
+        )
+        assert "nightwatch-status." in prayer
+        assert "watch-windows-active: 2" in prayer
+        assert "fireballs-known: 3" in prayer
+        assert "Lyrids" in prayer
+
+    def test_status_prayer_no_activity(self):
+        """Status prayer with no active monitoring."""
+        prayer = generate_status_prayer(
+            active_windows=0,
+            last_check=None,
+            known_fireballs=0,
+        )
+        assert "ne (none)" in prayer
+        assert "ne-yet" in prayer
+        assert "es-home-nightwatch." in prayer
 
 
 if __name__ == "__main__":

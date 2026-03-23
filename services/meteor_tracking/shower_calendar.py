@@ -21,9 +21,19 @@ class MeteorShower:
     velocity_km_s: float
     parent_body: Optional[str] = None
     notes: Optional[str] = None
-
+    active_start: Optional[date] = None  # Start of activity window
+    active_end: Optional[date] = None    # End of activity window
+    iau_code: Optional[str] = None       # IAU shower code (e.g., "PER", "GEM")
     @property
     def is_active(self) -> bool:
+        """Check if shower is currently active (within activity window or at peak)."""
+        today = date.today()
+        if self.active_start and self.active_end:
+            return self.active_start <= today <= self.active_end
+        return self.peak_start <= today <= self.peak_end
+
+    @property
+    def is_at_peak(self) -> bool:
         """Check if shower is currently at peak."""
         today = date.today()
         return self.peak_start <= today <= self.peak_end
@@ -37,8 +47,56 @@ class MeteorShower:
             return -(today - self.peak_end).days
         return 0
 
+    def current_zhr_estimate(self) -> float:
+        """Estimate current ZHR based on distance from peak.
+
+        Activity roughly follows a Gaussian profile centered on peak.
+        Returns 0 if outside the activity window.
+        """
+        today = date.today()
+        start = self.active_start or self.peak_start
+        end = self.active_end or self.peak_end
+
+        if today < start or today > end:
+            return 0.0
+
+        if self.peak_start <= today <= self.peak_end:
+            return float(self.zhr)
+
+        # Calculate fraction based on distance from peak center
+        peak_center = self.peak_start.toordinal() + (self.peak_end.toordinal() - self.peak_start.toordinal()) / 2
+        today_ord = today.toordinal()
+        distance = abs(today_ord - peak_center)
+
+        # Half-width of activity window
+        if today < self.peak_start:
+            half_width = peak_center - start.toordinal()
+        else:
+            half_width = end.toordinal() - peak_center
+
+        if half_width <= 0:
+            return float(self.zhr)
+
+        # Gaussian falloff
+        import math
+        sigma = half_width / 2.5  # ~2% at edges
+        fraction = math.exp(-(distance ** 2) / (2 * sigma ** 2))
+        return self.zhr * fraction
+
+    def is_visible_from_latitude(self, observer_lat: float) -> bool:
+        """Check if shower radiant can rise above horizon from given latitude.
+
+        A radiant at declination D is visible from latitude L when
+        the culmination altitude (90 - |lat - dec|) is above ~10 degrees.
+        """
+        # Generic check: radiant culmination altitude = 90 - |lat - dec|
+        # Visible if culmination altitude > 10 degrees
+        culmination_alt = 90 - abs(observer_lat - self.radiant_dec)
+        return culmination_alt > 10
+
 
 # Major meteor showers (2026 dates - adjust year as needed)
+# Includes both major (ZHR > 10) and notable minor showers
 METEOR_SHOWERS_2026 = [
     MeteorShower(
         name="Quadrantids",
@@ -50,8 +108,73 @@ METEOR_SHOWERS_2026 = [
         radiant_constellation="Bootes",
         velocity_km_s=41.0,
         parent_body="Asteroid 2003 EH1",
-        notes="Sharp peak, only ~6 hours at maximum"
+        notes="Sharp peak, only ~6 hours at maximum",
+        active_start=date(2026, 1, 1),
+        active_end=date(2026, 1, 6),
+        iau_code="QUA",
     ),
+    # --- Minor February/March showers ---
+    MeteorShower(
+        name="Alpha Centaurids",
+        peak_start=date(2026, 2, 8),
+        peak_end=date(2026, 2, 9),
+        zhr=6,
+        radiant_ra=210.0,
+        radiant_dec=-59.0,
+        radiant_constellation="Centaurus",
+        velocity_km_s=56.0,
+        parent_body=None,
+        notes="Southern Hemisphere only, can produce bright fireballs",
+        active_start=date(2026, 1, 28),
+        active_end=date(2026, 2, 21),
+        iau_code="ACE",
+    ),
+    MeteorShower(
+        name="Gamma Normids",
+        peak_start=date(2026, 3, 14),
+        peak_end=date(2026, 3, 15),
+        zhr=6,
+        radiant_ra=249.0,
+        radiant_dec=-50.0,
+        radiant_constellation="Norma",
+        velocity_km_s=56.0,
+        parent_body=None,
+        notes="Southern Hemisphere shower, unknown parent body, can produce fireballs",
+        active_start=date(2026, 2, 25),
+        active_end=date(2026, 3, 28),
+        iau_code="GNO",
+    ),
+    MeteorShower(
+        name="Xi Herculids",
+        peak_start=date(2026, 3, 12),
+        peak_end=date(2026, 3, 13),
+        zhr=2,
+        radiant_ra=262.0,
+        radiant_dec=48.0,
+        radiant_constellation="Hercules",
+        velocity_km_s=35.0,
+        parent_body=None,
+        notes="Weak shower, radiant circumpolar from mid-northern latitudes",
+        active_start=date(2026, 3, 7),
+        active_end=date(2026, 3, 17),
+        iau_code="XHE",
+    ),
+    MeteorShower(
+        name="Eta Virginids",
+        peak_start=date(2026, 3, 18),
+        peak_end=date(2026, 3, 19),
+        zhr=2,
+        radiant_ra=185.0,
+        radiant_dec=-4.0,
+        radiant_constellation="Virgo",
+        velocity_km_s=29.0,
+        parent_body=None,
+        notes="Weak shower but can produce bright fireballs; 4-year activity cycle suggests high activity in 2026",
+        active_start=date(2026, 2, 24),
+        active_end=date(2026, 3, 27),
+        iau_code="EVI",
+    ),
+    # --- Major spring/summer showers ---
     MeteorShower(
         name="Lyrids",
         peak_start=date(2026, 4, 21),
@@ -62,7 +185,10 @@ METEOR_SHOWERS_2026 = [
         radiant_constellation="Lyra",
         velocity_km_s=49.0,
         parent_body="Comet C/1861 G1 Thatcher",
-        notes="Oldest recorded shower, 687 BCE"
+        notes="Oldest recorded shower, 687 BCE",
+        active_start=date(2026, 4, 14),
+        active_end=date(2026, 4, 30),
+        iau_code="LYR",
     ),
     MeteorShower(
         name="Eta Aquariids",
@@ -74,7 +200,10 @@ METEOR_SHOWERS_2026 = [
         radiant_constellation="Aquarius",
         velocity_km_s=66.0,
         parent_body="Comet 1P/Halley",
-        notes="Best viewed from Southern Hemisphere"
+        notes="Best viewed from Southern Hemisphere",
+        active_start=date(2026, 4, 19),
+        active_end=date(2026, 5, 28),
+        iau_code="ETA",
     ),
     MeteorShower(
         name="Delta Aquariids",
@@ -86,7 +215,10 @@ METEOR_SHOWERS_2026 = [
         radiant_constellation="Aquarius",
         velocity_km_s=41.0,
         parent_body="Comet 96P/Machholz",
-        notes="Broad peak, good for Southern Hemisphere"
+        notes="Broad peak, good for Southern Hemisphere",
+        active_start=date(2026, 7, 12),
+        active_end=date(2026, 8, 23),
+        iau_code="SDA",
     ),
     MeteorShower(
         name="Perseids",
@@ -98,7 +230,10 @@ METEOR_SHOWERS_2026 = [
         radiant_constellation="Perseus",
         velocity_km_s=59.0,
         parent_body="Comet 109P/Swift-Tuttle",
-        notes="Most popular shower, warm summer nights"
+        notes="Most popular shower, warm summer nights",
+        active_start=date(2026, 7, 17),
+        active_end=date(2026, 8, 24),
+        iau_code="PER",
     ),
     MeteorShower(
         name="Orionids",
@@ -110,7 +245,10 @@ METEOR_SHOWERS_2026 = [
         radiant_constellation="Orion",
         velocity_km_s=66.0,
         parent_body="Comet 1P/Halley",
-        notes="Second Halley shower of the year"
+        notes="Second Halley shower of the year",
+        active_start=date(2026, 10, 2),
+        active_end=date(2026, 11, 7),
+        iau_code="ORI",
     ),
     MeteorShower(
         name="Leonids",
@@ -122,7 +260,10 @@ METEOR_SHOWERS_2026 = [
         radiant_constellation="Leo",
         velocity_km_s=71.0,
         parent_body="Comet 55P/Tempel-Tuttle",
-        notes="Famous for historic meteor storms (1833, 1966)"
+        notes="Famous for historic meteor storms (1833, 1966)",
+        active_start=date(2026, 11, 6),
+        active_end=date(2026, 11, 30),
+        iau_code="LEO",
     ),
     MeteorShower(
         name="Geminids",
@@ -134,7 +275,10 @@ METEOR_SHOWERS_2026 = [
         radiant_constellation="Gemini",
         velocity_km_s=35.0,
         parent_body="Asteroid 3200 Phaethon",
-        notes="King of meteor showers, multicolored"
+        notes="King of meteor showers, multicolored",
+        active_start=date(2026, 12, 4),
+        active_end=date(2026, 12, 20),
+        iau_code="GEM",
     ),
     MeteorShower(
         name="Ursids",
@@ -146,13 +290,19 @@ METEOR_SHOWERS_2026 = [
         radiant_constellation="Ursa Minor",
         velocity_km_s=33.0,
         parent_body="Comet 8P/Tuttle",
-        notes="Winter solstice shower"
+        notes="Winter solstice shower",
+        active_start=date(2026, 12, 17),
+        active_end=date(2026, 12, 26),
+        iau_code="URS",
     ),
 ]
 
 
 class ShowerCalendar:
     """Meteor shower calendar for NIGHTWATCH."""
+
+    # Nevada observatory default latitude
+    DEFAULT_OBSERVER_LAT = 39.5
 
     def __init__(self, year: int = None):
         self.year = year or datetime.now().year
@@ -164,8 +314,19 @@ class ShowerCalendar:
         return METEOR_SHOWERS_2026
 
     def get_active_showers(self) -> List[MeteorShower]:
-        """Get currently active meteor showers."""
+        """Get currently active meteor showers (within activity window)."""
         return [s for s in self.showers if s.is_active]
+
+    def get_active_showers_visible_from(self, latitude: float) -> List[MeteorShower]:
+        """Get active showers visible from a given latitude."""
+        return [
+            s for s in self.showers
+            if s.is_active and s.is_visible_from_latitude(latitude)
+        ]
+
+    def get_peak_showers(self) -> List[MeteorShower]:
+        """Get showers currently at their peak."""
+        return [s for s in self.showers if s.is_at_peak]
 
     def get_upcoming_showers(self, days: int = 30) -> List[MeteorShower]:
         """Get showers peaking within the next N days."""
@@ -184,6 +345,49 @@ class ShowerCalendar:
                 return shower
         return None
 
+    def get_shower_by_iau_code(self, code: str) -> Optional[MeteorShower]:
+        """Find a shower by IAU three-letter code."""
+        code_upper = code.upper()
+        for shower in self.showers:
+            if shower.iau_code and shower.iau_code == code_upper:
+                return shower
+        return None
+
+    def get_tonight_summary(self, latitude: float = None) -> str:
+        """Get a summary of meteor activity for tonight.
+
+        Args:
+            latitude: Observer latitude (default: Nevada observatory)
+
+        Returns:
+            Human-readable summary of tonight's meteor activity
+        """
+        lat = latitude or self.DEFAULT_OBSERVER_LAT
+        active = self.get_active_showers_visible_from(lat)
+        peak = [s for s in active if s.is_at_peak]
+        upcoming = self.get_upcoming_showers(days=14)
+
+        lines = []
+        if active:
+            lines.append(f"Active showers visible from {lat:.1f}N:")
+            for s in active:
+                zhr_now = s.current_zhr_estimate()
+                status = " [AT PEAK]" if s.is_at_peak else ""
+                lines.append(f"  {s.name}: ~{zhr_now:.0f}/hr in {s.radiant_constellation}{status}")
+        else:
+            lines.append("No active showers visible from your location.")
+
+        if upcoming:
+            lines.append(f"\nUpcoming peaks (next 14 days):")
+            for s in upcoming:
+                days = s.days_until_peak()
+                lines.append(f"  {s.name}: peak in {days} days (ZHR {s.zhr})")
+
+        # Sporadic rate estimate
+        lines.append(f"\nSporadic background: ~5-8/hr after midnight")
+
+        return "\n".join(lines)
+
     def parse_shower_reference(self, text: str) -> Optional[MeteorShower]:
         """Parse natural language shower reference."""
         text_lower = text.lower()
@@ -193,7 +397,12 @@ class ShowerCalendar:
             if shower.name.lower() in text_lower:
                 return shower
 
-        # Month-based matching
+        # IAU code match
+        for shower in self.showers:
+            if shower.iau_code and shower.iau_code.lower() in text_lower.split():
+                return shower
+
+        # Month-based matching (prefer highest ZHR shower in that month)
         months = {
             'january': 1, 'february': 2, 'march': 3, 'april': 4,
             'may': 5, 'june': 6, 'july': 7, 'august': 8,
@@ -202,9 +411,12 @@ class ShowerCalendar:
 
         for month_name, month_num in months.items():
             if month_name in text_lower:
-                for shower in self.showers:
-                    if shower.peak_start.month == month_num:
-                        return shower
+                month_showers = [
+                    s for s in self.showers
+                    if s.peak_start.month == month_num
+                ]
+                if month_showers:
+                    return max(month_showers, key=lambda s: s.zhr)
 
         return None
 
