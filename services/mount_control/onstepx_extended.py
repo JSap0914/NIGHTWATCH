@@ -124,14 +124,14 @@ class OnStepXExtended(LX200Client):
         # OnStepX returns: I = Index detected, R = Recording, P = Playing, r = Ready
         recording = False
         playing = False
-        ready = False
+        ready = True
         index_detected = False
         record_progress = 0.0
 
         if response:
             recording = "R" in response
             playing = "P" in response
-            ready = "r" in response.lower() or "R" not in response and "P" not in response
+            ready = "R" not in response
             index_detected = "I" in response
 
             # Get recording progress if recording

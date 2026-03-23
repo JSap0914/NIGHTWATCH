@@ -77,7 +77,7 @@ class TestLRUCache:
         assert stats["size"] == 2
         assert stats["hits"] == 2
         assert stats["misses"] == 1
-        assert stats["hit_rate"] == pytest.approx(2/3)
+        assert abs(stats["hit_rate"] - 2/3) < 1e-9
 
     def test_cache_clear(self):
         """Test cache clear operation."""
@@ -484,10 +484,11 @@ class TestCatalogEdgeCases:
         assert len(nearby) > 0
 
     def test_magnitude_search_inverted_range(self, service):
-        """Test magnitude search with inverted range (min > max)."""
-        # When min > max, should return empty or handle gracefully
-        # Note: In astronomy, lower magnitude = brighter, so this tests edge case
-        results = service.objects_by_type("galaxy", min_magnitude=10.0, max_magnitude=5.0)
+        """Test magnitude search with inverted max_magnitude (very bright threshold)."""
+        # objects_by_type only supports max_magnitude, not min_magnitude
+        # In astronomy, lower magnitude = brighter, so max_magnitude=5.0 means
+        # "only objects brighter than magnitude 5"
+        results = service.objects_by_type("galaxy", max_magnitude=5.0)
         assert isinstance(results, list)
 
     def test_coordinate_wraparound(self, service):

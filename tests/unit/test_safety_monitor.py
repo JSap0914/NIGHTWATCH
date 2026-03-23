@@ -6,6 +6,7 @@ rain holdoff, altitude limits, power safety, and enclosure integration.
 """
 
 import asyncio
+import os
 from datetime import datetime, timedelta
 from unittest.mock import Mock, AsyncMock, patch
 
@@ -13,7 +14,7 @@ import pytest
 
 # Import safety monitor components
 import sys
-sys.path.insert(0, "/workspaces/NIGHTWATCH/services/safety_monitor")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'services', 'safety_monitor'))
 from monitor import (
     SafetyMonitor,
     SafetyStatus,

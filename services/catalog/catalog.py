@@ -16,7 +16,7 @@ Data stored in SQLite for fast local queries with voice control.
 import sqlite3
 import re
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Optional, List, Tuple
@@ -95,11 +95,11 @@ class CatalogObject:
     object_type: ObjectType
     ra_hours: float           # Right Ascension in decimal hours (J2000)
     dec_degrees: float        # Declination in decimal degrees (J2000)
-    magnitude: Optional[float]
-    size_arcmin: Optional[float]
-    constellation: Optional[str]
-    description: Optional[str]
-    aliases: List[str]        # Alternative designations
+    magnitude: Optional[float] = None
+    size_arcmin: Optional[float] = None
+    constellation: Optional[str] = None
+    description: Optional[str] = None
+    aliases: List[str] = field(default_factory=list)  # Alternative designations
 
     @property
     def ra_hms(self) -> str:
@@ -243,6 +243,9 @@ class CatalogDatabase:
             CatalogObject if found, None otherwise
         """
         query = query.strip().upper()
+        if not query:
+            return None
+
         cursor = self._conn.cursor()
 
         # Try exact catalog_id match
@@ -572,6 +575,9 @@ def _levenshtein_distance(s1: str, s2: str) -> int:
 
 def _similarity_score(query: str, target: str) -> float:
     """Calculate similarity score (0-1) between query and target string."""
+    if not query or not target:
+        return 0.0
+
     query = query.upper()
     target = target.upper()
 
@@ -713,6 +719,8 @@ class CatalogService:
             lookup("Orion Nebula") -> M42
         """
         cache_key = query.strip().upper()
+        if not cache_key:
+            return None
 
         # Check cache first
         cached = self._cache.get(cache_key)

@@ -1850,7 +1850,11 @@ class FocuserService:
         """Enable temperature compensation."""
         self._temp_comp_enabled = True
         if not self._temp_monitor_task:
-            self._temp_monitor_task = asyncio.create_task(self._temperature_monitor())
+            try:
+                self._temp_monitor_task = asyncio.create_task(self._temperature_monitor())
+            except RuntimeError:
+                # No running event loop - task will be created when loop starts
+                pass
         logger.info("Temperature compensation enabled")
 
     def disable_temp_compensation(self):

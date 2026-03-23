@@ -1676,9 +1676,8 @@ class Orchestrator:
                 logger.error(f"Failed to close enclosure during shutdown: {e}")
                 self.record_service_error("enclosure")
 
-        # Step 254: Save session log
+        # Step 254: Save session log (end_session handles log saving internally)
         if self.session.is_observing:
-            await self._save_session_log()
             await self.end_session()
 
     async def _save_session_log(self):
