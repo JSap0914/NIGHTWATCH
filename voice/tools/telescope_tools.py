@@ -1288,6 +1288,89 @@ TELESCOPE_TOOLS: List[Tool] = [
             )
         ]
     ),
+
+    # -------------------------------------------------------------------------
+    # METEOR TRACKING TOOLS
+    # -------------------------------------------------------------------------
+    Tool(
+        name="meteor_watch",
+        description="Start watching for meteors/fireballs. Accepts natural language "
+                    "requests like 'watch for Perseids tonight' or 'alert me if anything "
+                    "bright shows up from Nevada'.",
+        category=ToolCategory.METEOR,
+        parameters=[
+            ToolParameter(
+                name="text",
+                type="string",
+                description="Natural language watch request"
+            )
+        ]
+    ),
+
+    Tool(
+        name="meteor_status",
+        description="Get current meteor tracking status including active watch windows, "
+                    "fireball count, and next shower.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
+
+    Tool(
+        name="meteor_shower_info",
+        description="Get information about meteor showers. Can query a specific shower "
+                    "by name or get upcoming showers.",
+        category=ToolCategory.METEOR,
+        parameters=[
+            ToolParameter(
+                name="shower_name",
+                type="string",
+                description="Shower name (e.g., 'Perseids', 'Geminids') or omit for upcoming",
+                required=False
+            )
+        ]
+    ),
+
+    Tool(
+        name="meteor_check_now",
+        description="Manually trigger a check for recent fireballs from NASA CNEOS and AMS.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
+
+    Tool(
+        name="historic_fireballs",
+        description="Search the historic fireball database for notable bolide events. "
+                    "Can search by name, region, or find nearest events to a location.",
+        category=ToolCategory.METEOR,
+        parameters=[
+            ToolParameter(
+                name="query",
+                type="string",
+                description="Search term (e.g., 'Chelyabinsk', 'recovered', 'carbonaceous')",
+                required=False
+            ),
+            ToolParameter(
+                name="region",
+                type="string",
+                description="Region to search (e.g., 'Nevada', 'California', 'Pacific Northwest')",
+                required=False
+            ),
+            ToolParameter(
+                name="nearest_to",
+                type="string",
+                description="Find nearest events to coordinates as 'lat,lon' (e.g., '39.5,-117.0')",
+                required=False
+            )
+        ]
+    ),
+
+    Tool(
+        name="neo_status",
+        description="Get Near-Earth Object close approach data from NASA. Shows asteroids "
+                    "making close passes to Earth this week.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
 ]
 
 

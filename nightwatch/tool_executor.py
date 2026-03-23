@@ -189,6 +189,14 @@ class ToolExecutor:
         self.register_handler("end_session", self._handle_end_session)
         self.register_handler("get_session_status", self._handle_get_session_status)
 
+        # Meteor tracking
+        self.register_handler("meteor_watch", self._handle_meteor_watch)
+        self.register_handler("meteor_status", self._handle_meteor_status)
+        self.register_handler("meteor_shower_info", self._handle_meteor_shower_info)
+        self.register_handler("meteor_check_now", self._handle_meteor_check_now)
+        self.register_handler("historic_fireballs", self._handle_historic_fireballs)
+        self.register_handler("neo_status", self._handle_neo_status)
+
     # =========================================================================
     # Execution
     # =========================================================================
@@ -952,6 +960,192 @@ class ToolExecutor:
                 "current_target": session.current_target.name if session.current_target else None,
             },
         )
+
+    # =========================================================================
+    # Meteor Tracking Handlers
+    # =========================================================================
+
+    def _get_meteor_service(self):
+        """Lazy-load the meteor tracking service."""
+        if not hasattr(self, '_meteor_service'):
+            from services.meteor_tracking.meteor_service import MeteorTrackingService
+            self._meteor_service = MeteorTrackingService()
+        return self._meteor_service
+
+    def _get_historic_db(self):
+        """Lazy-load the historic fireball database."""
+        if not hasattr(self, '_historic_db'):
+            from services.meteor_tracking.historic_fireballs import HistoricFireballDatabase
+            self._historic_db = HistoricFireballDatabase()
+        return self._historic_db
+
+    async def _handle_meteor_watch(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle meteor_watch tool — add a watch window from natural language."""
+        text = params.get("text", params.get("request", ""))
+        if not text:
+            return ToolResult(
+                tool_name="meteor_watch",
+                status=ToolStatus.INVALID_PARAMS,
+                error="Missing text parameter",
+                message="Tell me what to watch for, like 'watch for Perseids tonight'",
+            )
+
+        try:
+            service = self._get_meteor_service()
+            result_text = await service.add_watch(text)
+            return ToolResult(
+                tool_name="meteor_watch",
+                status=ToolStatus.SUCCESS,
+                message=result_text,
+                data={"request": text},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="meteor_watch",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Could not create watch window: {e}",
+            )
+
+    async def _handle_meteor_status(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle meteor_status tool — get current nightwatch status."""
+        try:
+            service = self._get_meteor_service()
+            status_text = await service.get_status()
+            return ToolResult(
+                tool_name="meteor_status",
+                status=ToolStatus.SUCCESS,
+                message=status_text,
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="meteor_status",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Could not get meteor status: {e}",
+            )
+
+    async def _handle_meteor_shower_info(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle meteor_shower_info tool — get shower information."""
+        shower_name = params.get("shower_name", params.get("name"))
+        try:
+            service = self._get_meteor_service()
+            info = await service.get_shower_info(shower_name)
+            return ToolResult(
+                tool_name="meteor_shower_info",
+                status=ToolStatus.SUCCESS,
+                message=info,
+                data={"shower_name": shower_name},
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="meteor_shower_info",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Could not get shower info: {e}",
+            )
+
+    async def _handle_meteor_check_now(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle meteor_check_now tool — manual fireball check."""
+        try:
+            service = self._get_meteor_service()
+            result_text = await service.check_now()
+            return ToolResult(
+                tool_name="meteor_check_now",
+                status=ToolStatus.SUCCESS,
+                message=result_text,
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="meteor_check_now",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Fireball check failed: {e}",
+            )
+
+    async def _handle_historic_fireballs(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle historic_fireballs tool — query the historic fireball database."""
+        db = self._get_historic_db()
+        query = params.get("query", params.get("search", ""))
+        region = params.get("region")
+        nearest_to = params.get("nearest_to")  # "lat,lon"
+
+        try:
+            if nearest_to:
+                parts = str(nearest_to).split(",")
+                lat, lon = float(parts[0]), float(parts[1])
+                results = db.get_nearest_to(lat, lon, limit=5)
+                lines = [f"Historic fireballs nearest to {lat:.1f}, {lon:.1f}:\n"]
+                for fb, dist in results:
+                    lines.append(f"  {fb.name} ({fb.date.strftime('%Y-%m-%d')}) — {dist:.0f} mi away")
+                    lines.append(f"    {fb.description[:100]}...")
+                    lines.append("")
+                message = "\n".join(lines)
+            elif region:
+                results = db.get_by_region(region)
+                lines = [f"Historic fireballs in {region}:\n"]
+                for fb in results:
+                    lines.append(db.format_event_summary(fb))
+                    lines.append("")
+                message = "\n".join(lines) if results else f"No historic fireballs found for region: {region}"
+            elif query:
+                results = db.search(query)
+                lines = [f"Search results for '{query}':\n"]
+                for fb in results:
+                    lines.append(db.format_event_summary(fb))
+                    lines.append("")
+                message = "\n".join(lines) if results else f"No results for: {query}"
+            else:
+                # Default: show home region events
+                results = db.get_home_region_events()
+                lines = ["Historic fireballs near NIGHTWATCH home bases:\n"]
+                for fb in results:
+                    lines.append(f"  {fb.name} ({fb.date.strftime('%Y-%m-%d')}) — {fb.region}")
+                    lines.append(f"    {fb.description[:100]}...")
+                    lines.append("")
+                message = "\n".join(lines)
+
+            return ToolResult(
+                tool_name="historic_fireballs",
+                status=ToolStatus.SUCCESS,
+                message=message,
+            )
+        except Exception as e:
+            return ToolResult(
+                tool_name="historic_fireballs",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"Historic fireball lookup failed: {e}",
+            )
+
+    async def _handle_neo_status(self, params: Dict[str, Any]) -> ToolResult:
+        """Handle neo_status tool — get NEO close approach data."""
+        try:
+            from services.meteor_tracking.neo_client import (
+                NEOClient, filter_notable_approaches, format_approach_report,
+            )
+
+            client = NEOClient()
+            try:
+                approaches = await client.fetch_close_approaches()
+                notable = filter_notable_approaches(approaches)
+                report = format_approach_report(notable)
+                return ToolResult(
+                    tool_name="neo_status",
+                    status=ToolStatus.SUCCESS,
+                    message=report,
+                    data={"total_approaches": len(approaches), "notable": len(notable)},
+                )
+            finally:
+                await client.close()
+
+        except Exception as e:
+            return ToolResult(
+                tool_name="neo_status",
+                status=ToolStatus.ERROR,
+                error=str(e),
+                message=f"NEO data unavailable: {e}. Use 'historic fireballs' for offline data.",
+            )
 
     # =========================================================================
     # Coordinate Parsing Helpers
