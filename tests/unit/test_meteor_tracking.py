@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 # Import meteor tracking components
-from services.meteor_tracking.fireball_client import Fireball, CNEOSClient
+from services.meteor_tracking.fireball_client import Fireball, CNEOSClient, AMSFireball, AMSClient
 from services.meteor_tracking.shower_calendar import (
     ShowerCalendar,
     MeteorShower,
@@ -33,6 +33,11 @@ from services.meteor_tracking.lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
     LexiconFormatter,
+)
+from services.meteor_tracking.meteor_service import (
+    MeteorTrackingService,
+    MeteorConfig,
+    MeteorAlert,
 )
 
 
@@ -393,6 +398,380 @@ class TestMeteorTrackingIntegration:
         assert "nightwatch-find." in prayer
         assert "velmu-sky-gift." in prayer
         assert "do-good-us." in prayer
+
+
+class TestAMSFireball:
+    """Test AMSFireball dataclass."""
+
+    def test_coordinates_str(self):
+        """Test coordinate formatting for AMS fireballs."""
+        fb = AMSFireball(
+            event_id="20260321",
+            date=datetime.now(),
+            latitude=29.97,
+            longitude=-95.46,
+            magnitude=-10,
+            duration_seconds=4.0,
+            num_reports=149,
+            direction="NW to SE",
+            terminal_flash=True,
+            fragmentation=True,
+            sound_reported=True
+        )
+        assert fb.coordinates_str == "30.0N 95.5W"
+
+    def test_debris_likely_bright_with_flash(self):
+        """Test debris_likely for bright fireball with terminal flash."""
+        fb = AMSFireball(
+            event_id="test1",
+            date=datetime.now(),
+            latitude=39.5,
+            longitude=-117.0,
+            magnitude=-10,  # Very bright
+            duration_seconds=5.0,
+            num_reports=50,
+            direction="N to S",
+            terminal_flash=True,
+            fragmentation=True,
+            sound_reported=True
+        )
+        assert fb.debris_likely is True
+
+    def test_debris_unlikely_dim(self):
+        """Test debris_likely for dim fireball."""
+        fb = AMSFireball(
+            event_id="test2",
+            date=datetime.now(),
+            latitude=39.5,
+            longitude=-117.0,
+            magnitude=-3,  # Not bright enough
+            duration_seconds=1.0,  # Too short
+            num_reports=5,
+            direction=None,
+            terminal_flash=False,
+            fragmentation=False,
+            sound_reported=False
+        )
+        assert fb.debris_likely is False
+
+    def test_debris_likely_slow_with_fragmentation(self):
+        """Test debris_likely for slow fireball with fragmentation."""
+        fb = AMSFireball(
+            event_id="test3",
+            date=datetime.now(),
+            latitude=39.5,
+            longitude=-117.0,
+            magnitude=-5,  # Not bright enough by magnitude alone
+            duration_seconds=5.0,  # But slow (> 3s)
+            num_reports=20,
+            direction="W to E",
+            terminal_flash=False,
+            fragmentation=True,  # With fragmentation
+            sound_reported=True
+        )
+        assert fb.debris_likely is True
+
+
+class TestMeteorConfig:
+    """Test MeteorConfig defaults."""
+
+    def test_default_poll_interval(self):
+        """Poll interval should match nightwatch.yaml (300s / 5 min)."""
+        config = MeteorConfig()
+        assert config.poll_interval_seconds == 300.0
+
+    def test_default_location(self):
+        """Default location should be Nevada home base."""
+        config = MeteorConfig()
+        assert config.default_latitude == 39.5
+        assert config.default_longitude == -117.0
+        assert config.default_location_name == "Nevada"
+
+    def test_both_sources_enabled(self):
+        """Both CNEOS and AMS should be enabled by default."""
+        config = MeteorConfig()
+        assert config.cneos_enabled is True
+        assert config.ams_enabled is True
+
+
+class TestMeteorTrackingServiceAMS:
+    """Test AMS integration in the meteor tracking service."""
+
+    def _make_ams_fireball(self, **overrides) -> AMSFireball:
+        """Helper to create a test AMSFireball."""
+        defaults = dict(
+            event_id="test_houston_20260321",
+            date=datetime(2026, 3, 21, 21, 40),
+            latitude=29.97,
+            longitude=-95.46,
+            magnitude=-10,
+            duration_seconds=4.0,
+            num_reports=149,
+            direction="NW to SE",
+            terminal_flash=True,
+            fragmentation=True,
+            sound_reported=True
+        )
+        defaults.update(overrides)
+        return AMSFireball(**defaults)
+
+    def _make_watch_window(self) -> WatchWindow:
+        """Helper to create a test WatchWindow near Houston."""
+        now = datetime.now()
+        return WatchWindow(
+            id="test_window",
+            start_time=now - timedelta(hours=2),
+            end_time=now + timedelta(hours=10),
+            location_name="Houston",
+            latitude=29.76,
+            longitude=-95.37,
+            shower_name=None,
+            intensity=WatchIntensity.ALERT,
+            created_at=now,
+            notes=[]
+        )
+
+    @pytest.mark.asyncio
+    async def test_process_ams_fireball_visible(self):
+        """AMS fireball near watch location should generate alert."""
+        callback = AsyncMock()
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config, alert_callback=callback)
+
+        window = self._make_watch_window()
+        fireball = self._make_ams_fireball()
+
+        await service._process_ams_fireball(window, fireball)
+
+        assert "ams_test_houston_20260321" in service._known_fireballs
+        callback.assert_called_once()
+        alert = callback.call_args[0][0]
+        assert isinstance(alert, MeteorAlert)
+        assert "nightwatch-find." in alert.prayer
+
+    @pytest.mark.asyncio
+    async def test_process_ams_fireball_already_seen(self):
+        """Already-seen AMS fireball should be skipped."""
+        callback = AsyncMock()
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config, alert_callback=callback)
+        service._known_fireballs.add("ams_test_houston_20260321")
+
+        window = self._make_watch_window()
+        fireball = self._make_ams_fireball()
+
+        await service._process_ams_fireball(window, fireball)
+
+        callback.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_process_ams_fireball_no_coordinates(self):
+        """AMS fireball without coordinates should be skipped."""
+        callback = AsyncMock()
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config, alert_callback=callback)
+
+        window = self._make_watch_window()
+        fireball = self._make_ams_fireball(latitude=None, longitude=None)
+
+        await service._process_ams_fireball(window, fireball)
+
+        callback.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_process_ams_fireball_too_dim(self):
+        """AMS fireball dimmer than threshold should be skipped."""
+        callback = AsyncMock()
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False, min_magnitude=-4)
+        service = MeteorTrackingService(config=config, alert_callback=callback)
+
+        window = self._make_watch_window()
+        fireball = self._make_ams_fireball(magnitude=-2)  # Dimmer than -4 threshold
+
+        await service._process_ams_fireball(window, fireball)
+
+        callback.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_process_ams_fireball_not_visible(self):
+        """AMS fireball too far from observer should be skipped."""
+        callback = AsyncMock()
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config, alert_callback=callback)
+
+        # Window in Nevada, fireball in Germany — not visible
+        window = WatchWindow(
+            id="nevada_window",
+            start_time=datetime.now() - timedelta(hours=2),
+            end_time=datetime.now() + timedelta(hours=10),
+            location_name="Nevada",
+            latitude=39.5,
+            longitude=-117.0,
+            shower_name=None,
+            intensity=WatchIntensity.NORMAL,
+            created_at=datetime.now(),
+            notes=[]
+        )
+        fireball = self._make_ams_fireball(
+            event_id="koblenz_20260308",
+            latitude=50.344,
+            longitude=7.548
+        )
+
+        await service._process_ams_fireball(window, fireball)
+
+        callback.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_ams_alert_debris_search_pattern(self):
+        """AMS fireball with debris_likely should generate Hopi circles."""
+        callback = AsyncMock()
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config, alert_callback=callback)
+
+        window = self._make_watch_window()
+        fireball = self._make_ams_fireball(
+            magnitude=-10,
+            duration_seconds=5.0,
+            terminal_flash=True,
+            fragmentation=True
+        )
+        assert fireball.debris_likely  # Verify precondition
+
+        await service._process_ams_fireball(window, fireball)
+
+        alert = callback.call_args[0][0]
+        assert alert.search_pattern is not None
+        assert len(alert.search_pattern.circles) > 0
+        assert "possible-debris" in alert.prayer
+
+    @pytest.mark.asyncio
+    async def test_ams_alert_no_trajectory(self):
+        """AMS alerts should have no trajectory (insufficient data)."""
+        callback = AsyncMock()
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config, alert_callback=callback)
+
+        window = self._make_watch_window()
+        fireball = self._make_ams_fireball()
+
+        await service._process_ams_fireball(window, fireball)
+
+        alert = callback.call_args[0][0]
+        assert alert.trajectory is None
+
+    def test_ams_disabled(self):
+        """Service with AMS disabled should not create AMS client."""
+        config = MeteorConfig(ams_enabled=False)
+        service = MeteorTrackingService(config=config)
+        assert service._ams is None
+
+    @pytest.mark.asyncio
+    async def test_check_for_fireballs_calls_ams(self):
+        """_check_for_fireballs should query AMS when enabled."""
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=True)
+        service = MeteorTrackingService(config=config)
+
+        # Mock the AMS client
+        service._ams = AsyncMock()
+        service._ams.fetch_fireballs = AsyncMock(return_value=[])
+
+        # Add an active watch window
+        now = datetime.now()
+        window = WatchWindow(
+            id="test",
+            start_time=now - timedelta(hours=1),
+            end_time=now + timedelta(hours=10),
+            location_name="Nevada",
+            latitude=39.5,
+            longitude=-117.0,
+            shower_name=None,
+            intensity=WatchIntensity.NORMAL,
+            created_at=now,
+            notes=[]
+        )
+        service._watch_manager.watch_windows.append(window)
+
+        await service._check_for_fireballs()
+
+        service._ams.fetch_fireballs.assert_called_once()
+
+
+class TestCNEOSAlertTrajectoryFix:
+    """Test that CNEOS alerts no longer compute degenerate trajectories."""
+
+    @pytest.mark.asyncio
+    async def test_cneos_alert_no_trajectory(self):
+        """CNEOS alerts should have trajectory=None (single point data)."""
+        callback = AsyncMock()
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config, alert_callback=callback)
+
+        now = datetime.now()
+        window = WatchWindow(
+            id="test",
+            start_time=now - timedelta(hours=1),
+            end_time=now + timedelta(hours=10),
+            location_name="Nevada",
+            latitude=39.5,
+            longitude=-117.0,
+            shower_name=None,
+            intensity=WatchIntensity.NORMAL,
+            created_at=now,
+            notes=[]
+        )
+
+        fireball = Fireball(
+            date=datetime(2026, 3, 17, 12, 57),
+            latitude=40.0,
+            longitude=-117.5,  # Near Nevada — visible from watch location
+            altitude_km=55.0,
+            velocity_km_s=20.0,
+            total_radiated_energy_j=1e13,  # Very bright
+            calculated_total_impact_energy_kt=1.0
+        )
+
+        await service._process_fireball(window, fireball)
+
+        alert = callback.call_args[0][0]
+        assert alert.trajectory is None
+
+    @pytest.mark.asyncio
+    async def test_cneos_bright_fireball_gets_search_pattern(self):
+        """Very bright CNEOS fireball should get Hopi circles search pattern."""
+        callback = AsyncMock()
+        config = MeteorConfig(cneos_enabled=False, ams_enabled=False)
+        service = MeteorTrackingService(config=config, alert_callback=callback)
+
+        now = datetime.now()
+        window = WatchWindow(
+            id="test",
+            start_time=now - timedelta(hours=1),
+            end_time=now + timedelta(hours=10),
+            location_name="Nevada",
+            latitude=39.5,
+            longitude=-117.0,
+            shower_name=None,
+            intensity=WatchIntensity.NORMAL,
+            created_at=now,
+            notes=[]
+        )
+
+        fireball = Fireball(
+            date=datetime(2026, 3, 17, 12, 57),
+            latitude=40.0,
+            longitude=-117.5,
+            altitude_km=55.0,
+            velocity_km_s=20.0,
+            total_radiated_energy_j=1e13,  # Very bright = mag < -8
+            calculated_total_impact_energy_kt=1.0
+        )
+
+        await service._process_fireball(window, fireball)
+
+        alert = callback.call_args[0][0]
+        assert alert.search_pattern is not None
+        assert "possible-debris" in alert.prayer
 
 
 if __name__ == "__main__":

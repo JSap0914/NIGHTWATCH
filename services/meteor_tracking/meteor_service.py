@@ -9,7 +9,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional, List, Callable, Any
+from typing import Optional, List, Callable, Any, Union
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
@@ -34,7 +34,7 @@ class MeteorConfig:
     default_location_name: str = "Nevada"
 
     # Monitoring settings
-    poll_interval_seconds: float = 1800  # 30 minutes
+    poll_interval_seconds: float = 300.0  # 5 minutes, matches nightwatch.yaml
     min_magnitude: float = -4  # Only alert on bright fireballs
     visibility_check: bool = True
 
@@ -50,7 +50,7 @@ class MeteorConfig:
 class MeteorAlert:
     """A meteor alert with all data and prayer."""
     timestamp: datetime
-    fireball: Fireball
+    fireball: Union[Fireball, AMSFireball]
     window: WatchWindow
     trajectory: Optional[TrajectoryResult]
     search_pattern: Optional[SearchPattern]
@@ -148,7 +148,7 @@ class MeteorTrackingService:
         if not active_windows:
             return
 
-        # Fetch recent fireballs
+        # Fetch recent fireballs from CNEOS
         fireballs = []
         if self._cneos:
             cneos_fireballs = await self._cneos.fetch_fireballs(
@@ -157,13 +157,26 @@ class MeteorTrackingService:
             )
             fireballs.extend(cneos_fireballs)
 
+        # Fetch recent fireballs from AMS (observer reports)
+        ams_fireballs = []
+        if self._ams:
+            ams_fireballs = await self._ams.fetch_fireballs(
+                start_date=datetime.utcnow() - timedelta(days=1),
+                end_date=datetime.utcnow()
+            )
+
         self._watch_manager.last_check = datetime.now()
         self._watch_manager.save_state()
 
-        # Check each fireball against windows
+        # Check each CNEOS fireball against windows
         for window in active_windows:
             for fb in fireballs:
                 await self._process_fireball(window, fb)
+
+        # Check each AMS fireball against windows
+        for window in active_windows:
+            for ams_fb in ams_fireballs:
+                await self._process_ams_fireball(window, ams_fb)
 
     async def _process_fireball(self, window: WatchWindow, fireball: Fireball):
         """Process a single fireball for a watch window."""
@@ -207,29 +220,100 @@ class MeteorTrackingService:
             except Exception as e:
                 logger.error(f"Alert callback error: {e}")
 
-    async def _create_alert(self, window: WatchWindow, fireball: Fireball) -> MeteorAlert:
-        """Create a full meteor alert with prayer."""
-        # Calculate trajectory if we have enough data
+    async def _process_ams_fireball(self, window: WatchWindow, fireball: AMSFireball):
+        """Process a single AMS observer-reported fireball for a watch window."""
+        # Skip if already seen (use event_id as unique key)
+        fb_id = f"ams_{fireball.event_id}"
+        if fb_id in self._known_fireballs:
+            return
+
+        # Check coordinates
+        if fireball.latitude is None or fireball.longitude is None:
+            return
+
+        # Check visibility
+        if self.config.visibility_check:
+            visible = is_visible_from(
+                window.latitude, window.longitude,
+                fireball.latitude, fireball.longitude,
+                event_alt_km=80.0
+            )
+            if not visible:
+                return
+
+        # Check magnitude threshold (AMSFireball has direct magnitude)
+        if fireball.magnitude is not None and fireball.magnitude > self.config.min_magnitude:
+            return
+
+        # New fireball found!
+        self._known_fireballs.add(fb_id)
+        logger.info(f"AMS Fireball detected: {fb_id} at {fireball.coordinates_str}")
+
+        # Generate alert
+        alert = await self._create_ams_alert(window, fireball)
+
+        # Notify callback
+        if self._alert_callback:
+            try:
+                if asyncio.iscoroutinefunction(self._alert_callback):
+                    await self._alert_callback(alert)
+                else:
+                    self._alert_callback(alert)
+            except Exception as e:
+                logger.error(f"Alert callback error: {e}")
+
+    async def _create_ams_alert(self, window: WatchWindow, fireball: AMSFireball) -> MeteorAlert:
+        """Create a meteor alert from an AMS observer-reported fireball."""
+        # AMS fireballs lack velocity/altitude data, so no trajectory calculation
         trajectory = None
-        if fireball.velocity_km_s:
-            trajectory = calculate_trajectory(
-                start_lat=fireball.latitude,
-                start_lon=fireball.longitude,
-                end_lat=fireball.latitude,
-                end_lon=fireball.longitude,
-                velocity_km_s=fireball.velocity_km_s
+
+        # Generate search pattern if debris likely (uses AMS-specific heuristic)
+        search_pattern = None
+        if fireball.debris_likely:
+            search_pattern = generate_hopi_circles(
+                fireball.latitude, fireball.longitude,
+                initial_radius_miles=10,
+                max_radius_miles=50
             )
 
-        # Generate search pattern if debris possible
+        sky_conditions = f"{window.location_name.lower()}-sky"
+
+        prayer = generate_prayer_of_finding(
+            timestamp=fireball.date,
+            lat=fireball.latitude,
+            lon=fireball.longitude,
+            magnitude=fireball.magnitude,
+            trajectory=trajectory,
+            search_pattern=search_pattern,
+            sky_conditions=sky_conditions
+        )
+
+        return MeteorAlert(
+            timestamp=fireball.date,
+            fireball=fireball,
+            window=window,
+            trajectory=trajectory,
+            search_pattern=search_pattern,
+            prayer=prayer,
+            sky_conditions=sky_conditions
+        )
+
+    async def _create_alert(self, window: WatchWindow, fireball: Fireball) -> MeteorAlert:
+        """Create a full meteor alert with prayer."""
+        # CNEOS fireballs report a single observed position, which is
+        # insufficient for directional trajectory calculation. A zero-length
+        # vector would produce meaningless direction data.
+        trajectory = None
+
+        # Generate search pattern for very bright fireballs even without
+        # trajectory data — center the Hopi circles on the fireball position
         search_pattern = None
         if fireball.magnitude_estimate and fireball.magnitude_estimate < -8:
-            if trajectory and trajectory.debris_field_center:
-                debris_lat, debris_lon = trajectory.debris_field_center
-                search_pattern = generate_hopi_circles(
-                    debris_lat, debris_lon,
-                    initial_radius_miles=10,
-                    max_radius_miles=50
-                )
+            search_pattern = generate_hopi_circles(
+                fireball.latitude, fireball.longitude,
+                initial_radius_miles=10,
+                max_radius_miles=50
+            )
 
         # Build sky conditions string
         sky_conditions = f"{window.location_name.lower()}-sky"
