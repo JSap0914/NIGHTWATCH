@@ -204,6 +204,16 @@ NIGHTWATCH includes meteor and fireball monitoring capabilities with NASA CNEOS 
 
 **Major showers tracked:** Quadrantids, Lyrids, Eta Aquariids, Perseids, Orionids, Leonids, Geminids, Ursids
 
+### NEO Close Approach Tracking
+
+| Voice Command | Action |
+|--------------|--------|
+| "Any asteroids coming close?" | Upcoming NEO close approaches |
+| "What's approaching Earth?" | NEO approaches within configured distance |
+| "Check for near-Earth objects" | Manual NEO approach check |
+
+**Data source:** NASA CNEOS Close Approach Data API. Alerts on sub-lunar distance approaches (closer than the Moon, < 1 LD).
+
 ---
 
 ## Autoguiding Commands (PHD2 Integration)

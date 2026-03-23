@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .neo_approach_client import NEOApproachClient, NEOApproach
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
@@ -41,6 +42,12 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    neo_approach_enabled: bool = True
+
+    # NEO approach settings
+    neo_max_distance_au: float = 0.05  # ~19.5 LD
+    neo_days_ahead: int = 7
+    neo_sub_lunar_alert: bool = True  # Alert on < 1 LD approaches
 
     # State persistence
     state_file: Optional[str] = None
@@ -85,6 +92,10 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._neo = NEOApproachClient() if self.config.neo_approach_enabled else None
+
+        # NEO tracking state
+        self._known_approaches: set = set()
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -127,6 +138,8 @@ class MeteorTrackingService:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._neo:
+            await self._neo.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -135,6 +148,7 @@ class MeteorTrackingService:
         while self._running:
             try:
                 await self._check_for_fireballs()
+                await self._check_for_approaches()
                 await asyncio.sleep(self.config.poll_interval_seconds)
             except asyncio.CancelledError:
                 break
@@ -255,6 +269,42 @@ class MeteorTrackingService:
             sky_conditions=sky_conditions
         )
 
+    async def _check_for_approaches(self):
+        """Check for new NEO close approaches."""
+        if not self._neo:
+            return
+
+        try:
+            approaches = await self._neo.fetch_approaches(
+                end_date=datetime.utcnow() + timedelta(days=self.config.neo_days_ahead),
+                max_distance_au=self.config.neo_max_distance_au,
+            )
+
+            for approach in approaches:
+                approach_id = f"{approach.designation}_{approach.close_approach_date.strftime('%Y%m%d')}"
+                if approach_id in self._known_approaches:
+                    continue
+
+                self._known_approaches.add(approach_id)
+
+                # Log sub-lunar approaches at higher priority
+                if approach.is_sub_lunar:
+                    logger.warning(
+                        f"Sub-lunar NEO approach: {approach.designation} "
+                        f"at {approach.distance_lunar:.2f} LD "
+                        f"({approach.size_category}) on "
+                        f"{approach.close_approach_date}"
+                    )
+                else:
+                    logger.info(
+                        f"NEO approach: {approach.designation} "
+                        f"at {approach.distance_lunar:.1f} LD on "
+                        f"{approach.close_approach_date}"
+                    )
+
+        except Exception as e:
+            logger.error(f"NEO approach check error: {e}")
+
     # =========================================================================
     # PUBLIC API (for voice tools)
     # =========================================================================
@@ -301,13 +351,18 @@ class MeteorTrackingService:
         active = self._watch_manager.get_active_windows()
         next_shower = get_next_major_shower()
 
-        return generate_status_prayer(
+        status = generate_status_prayer(
             active_windows=len(active),
             last_check=self._watch_manager.last_check,
             known_fireballs=len(self._known_fireballs),
             next_shower_name=next_shower.name if next_shower else None,
             next_shower_date=str(next_shower.peak_start) if next_shower else None
         )
+
+        if self._known_approaches:
+            status += f"\nneo-approaches-tracked: {len(self._known_approaches)}"
+
+        return status
 
     async def get_shower_info(self, shower_name: Optional[str] = None) -> str:
         """
@@ -355,7 +410,7 @@ class MeteorTrackingService:
 
     async def check_now(self) -> str:
         """
-        Manually trigger a fireball check.
+        Manually trigger a fireball and NEO approach check.
 
         Returns:
             Results of check
@@ -365,8 +420,44 @@ class MeteorTrackingService:
             return "No active watch windows. Add one with 'watch for meteors tonight'."
 
         await self._check_for_fireballs()
+        await self._check_for_approaches()
 
-        return f"Check complete. {len(self._known_fireballs)} fireballs tracked."
+        return (
+            f"Check complete. {len(self._known_fireballs)} fireballs, "
+            f"{len(self._known_approaches)} NEO approaches tracked."
+        )
+
+    async def get_approaches(self, days: int = 7) -> str:
+        """
+        Get upcoming NEO close approaches.
+
+        Args:
+            days: How many days ahead to search
+
+        Returns:
+            Formatted approach report
+        """
+        if not self._neo:
+            return "NEO approach tracking is disabled."
+
+        approaches = await self._neo.fetch_approaches(
+            end_date=datetime.utcnow() + timedelta(days=days),
+            max_distance_au=self.config.neo_max_distance_au,
+        )
+
+        if not approaches:
+            return f"No NEO approaches within {self.config.neo_max_distance_au} AU in the next {days} days."
+
+        lines = [f"NEO approaches (next {days} days):"]
+        for a in approaches[:10]:
+            sub = " **SUB-LUNAR**" if a.is_sub_lunar else ""
+            lines.append(
+                f"  {a.designation}: {a.close_approach_date.strftime('%Y-%m-%d %H:%M')} "
+                f"at {a.distance_lunar:.2f} LD ({a.size_category}, "
+                f"{a.relative_velocity_km_s:.1f} km/s){sub}"
+            )
+
+        return "\n".join(lines)
 
     def get_active_windows(self) -> List[WatchWindow]:
         """Get currently active watch windows."""
