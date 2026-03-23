@@ -25,6 +25,8 @@ from .hopi_circles import (
     SearchPattern,
     SearchCircle,
     generate_hopi_circles,
+    generate_waypoints_on_circle,
+    haversine_miles,
 )
 from .watch_manager import (
     WatchWindow,
@@ -67,6 +69,8 @@ __all__ = [
     'SearchPattern',
     'SearchCircle',
     'generate_hopi_circles',
+    'generate_waypoints_on_circle',
+    'haversine_miles',
     # Watch management
     'WatchWindow',
     'WatchManager',

@@ -8,7 +8,7 @@ When debris is possible, generate systematic search patterns.
 
 import math
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 
 @dataclass
@@ -32,6 +32,13 @@ class SearchCircle:
         distance = haversine_miles(self.center_lat, self.center_lon, lat, lon)
         return distance <= self.radius_miles
 
+    def get_waypoints(self, num_points: int = 8) -> List[Tuple[float, float]]:
+        """Generate search waypoints evenly distributed around this circle."""
+        return generate_waypoints_on_circle(
+            self.center_lat, self.center_lon,
+            self.radius_miles, num_points
+        )
+
 
 @dataclass
 class SearchPattern:
@@ -47,6 +54,24 @@ class SearchPattern:
         lat_dir = "N" if self.center_lat >= 0 else "S"
         lon_dir = "W" if self.center_lon < 0 else "E"
         return f"circles-search {self.max_radius_miles:.0f}mi from {abs(self.center_lat):.1f}{lat_dir} {abs(self.center_lon):.1f}{lon_dir}"
+
+    def get_all_waypoints(self, points_per_circle: int = 8) -> List[Tuple[float, float]]:
+        """
+        Generate all search waypoints across all circles.
+        Returns waypoints ordered from innermost circle outward,
+        following the Hopi circles expanding awareness pattern.
+        """
+        all_waypoints = []
+        for circle in self.circles:
+            all_waypoints.extend(circle.get_waypoints(points_per_circle))
+        return all_waypoints
+
+    def find_circle_for_point(self, lat: float, lon: float) -> Optional['SearchCircle']:
+        """Find the innermost circle containing a given point."""
+        for circle in self.circles:
+            if circle.contains_point(lat, lon):
+                return circle
+        return None
 
 
 def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

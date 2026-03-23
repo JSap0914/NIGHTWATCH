@@ -101,6 +101,18 @@ METEOR_SHOWERS_2026 = [
         notes="Most popular shower, warm summer nights"
     ),
     MeteorShower(
+        name="Draconids",
+        peak_start=date(2026, 10, 8),
+        peak_end=date(2026, 10, 9),
+        zhr=10,
+        radiant_ra=262.0,
+        radiant_dec=54.0,
+        radiant_constellation="Draco",
+        velocity_km_s=20.0,
+        parent_body="Comet 21P/Giacobini-Zinner",
+        notes="Slow meteors, occasional outbursts (1933, 2011)"
+    ),
+    MeteorShower(
         name="Orionids",
         peak_start=date(2026, 10, 20),
         peak_end=date(2026, 10, 22),
@@ -111,6 +123,30 @@ METEOR_SHOWERS_2026 = [
         velocity_km_s=66.0,
         parent_body="Comet 1P/Halley",
         notes="Second Halley shower of the year"
+    ),
+    MeteorShower(
+        name="South Taurids",
+        peak_start=date(2026, 11, 5),
+        peak_end=date(2026, 11, 6),
+        zhr=5,
+        radiant_ra=52.0,
+        radiant_dec=13.0,
+        radiant_constellation="Taurus",
+        velocity_km_s=27.0,
+        parent_body="Comet 2P/Encke",
+        notes="Slow, bright fireballs; Taurid swarm complex"
+    ),
+    MeteorShower(
+        name="North Taurids",
+        peak_start=date(2026, 11, 12),
+        peak_end=date(2026, 11, 13),
+        zhr=5,
+        radiant_ra=58.0,
+        radiant_dec=22.0,
+        radiant_constellation="Taurus",
+        velocity_km_s=29.0,
+        parent_body="Comet 2P/Encke",
+        notes="Complements South Taurids; known for bright fireballs"
     ),
     MeteorShower(
         name="Leonids",
@@ -188,10 +224,18 @@ class ShowerCalendar:
         """Parse natural language shower reference."""
         text_lower = text.lower()
 
-        # Direct name match
+        # Direct name match (full shower name in text)
         for shower in self.showers:
             if shower.name.lower() in text_lower:
                 return shower
+
+        # Partial match (text word in shower name, e.g. "taurids" matches "South Taurids")
+        words = text_lower.split()
+        for word in words:
+            if len(word) >= 4:  # Skip short words
+                for shower in self.showers:
+                    if word in shower.name.lower():
+                        return shower
 
         # Month-based matching
         months = {
