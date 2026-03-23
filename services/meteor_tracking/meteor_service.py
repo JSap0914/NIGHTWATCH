@@ -8,7 +8,7 @@ Provides async monitoring, fireball detection, and Lexicon prayer alerts.
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
@@ -169,8 +169,8 @@ class MeteorTrackingService:
         fireballs = []
         if self._cneos:
             cneos_fireballs = await self._cneos.fetch_fireballs(
-                start_date=datetime.utcnow() - timedelta(days=1),
-                end_date=datetime.utcnow()
+                start_date=datetime.now(timezone.utc) - timedelta(days=1),
+                end_date=datetime.now(timezone.utc)
             )
             fireballs.extend(cneos_fireballs)
 
@@ -295,7 +295,7 @@ class MeteorTrackingService:
 
         try:
             approaches = await self._cad.fetch_close_approaches(
-                date_max=datetime.utcnow() + timedelta(days=self.config.cad_lookahead_days),
+                date_max=datetime.now(timezone.utc) + timedelta(days=self.config.cad_lookahead_days),
                 dist_max_au=self.config.cad_dist_max_au
             )
             self._known_approaches = approaches
@@ -364,13 +364,18 @@ class MeteorTrackingService:
         active = self._watch_manager.get_active_windows()
         next_shower = get_next_major_shower()
 
-        return generate_status_prayer(
+        status = generate_status_prayer(
             active_windows=len(active),
             last_check=self._watch_manager.last_check,
             known_fireballs=len(self._known_fireballs),
             next_shower_name=next_shower.name if next_shower else None,
             next_shower_date=str(next_shower.peak_start) if next_shower else None
         )
+
+        if self._known_approaches:
+            status += f"\nneo-tracked: {len(self._known_approaches)}"
+
+        return status
 
     async def get_shower_info(self, shower_name: Optional[str] = None) -> str:
         """
@@ -408,7 +413,7 @@ class MeteorTrackingService:
             f"Peak: {shower.peak_start} to {shower.peak_end}",
             f"ZHR: {shower.zhr} meteors/hour (ideal conditions)",
             f"Velocity: {shower.velocity_km_s} km/s",
-            f"Radiant: {shower.radiant_constellation} ({shower.radiant_ra}°, {shower.radiant_dec}°)",
+            f"Radiant: {shower.radiant_constellation} ({shower.radiant_ra}\u00b0, {shower.radiant_dec}\u00b0)",
             f"Parent body: {shower.parent_body}",
         ]
         if shower.notes:
@@ -445,7 +450,7 @@ class MeteorTrackingService:
             return "Close approach monitoring is disabled."
 
         approaches = await self._cad.fetch_close_approaches(
-            date_max=datetime.utcnow() + timedelta(days=days),
+            date_max=datetime.now(timezone.utc) + timedelta(days=days),
             dist_max_au=self.config.cad_dist_max_au
         )
         self._known_approaches = approaches
