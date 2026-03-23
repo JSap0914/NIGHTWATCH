@@ -47,6 +47,12 @@ def get_fireball_clients():
     return CNEOSClient, Fireball, AMSClient, AMSFireball
 
 
+def get_close_approach_client():
+    """Get NEO close approach client (requires aiohttp)."""
+    from .fireball_client import CloseApproachClient, CloseApproach
+    return CloseApproachClient, CloseApproach
+
+
 def get_meteor_service():
     """Get meteor tracking service (requires aiohttp)."""
     from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
@@ -79,5 +85,6 @@ __all__ = [
     'LexiconFormatter',
     # Lazy loaders
     'get_fireball_clients',
+    'get_close_approach_client',
     'get_meteor_service',
 ]

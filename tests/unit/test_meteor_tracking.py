@@ -8,7 +8,9 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 # Import meteor tracking components
-from services.meteor_tracking.fireball_client import Fireball, CNEOSClient
+from services.meteor_tracking.fireball_client import (
+    Fireball, CNEOSClient, CloseApproach, CloseApproachClient,
+)
 from services.meteor_tracking.shower_calendar import (
     ShowerCalendar,
     MeteorShower,
@@ -393,6 +395,221 @@ class TestMeteorTrackingIntegration:
         assert "nightwatch-find." in prayer
         assert "velmu-sky-gift." in prayer
         assert "do-good-us." in prayer
+
+
+class TestCloseApproach:
+    """Test CloseApproach dataclass."""
+
+    def test_distance_km(self):
+        """Test AU to km conversion."""
+        ca = CloseApproach(
+            designation="2026 EG1",
+            close_approach_date=datetime(2026, 3, 12),
+            distance_au=0.002,
+            distance_ld=0.78,
+            velocity_km_s=9.6,
+            estimated_diameter_min_m=10.0,
+            estimated_diameter_max_m=22.0,
+            absolute_magnitude_h=26.0,
+        )
+        assert ca.distance_km == pytest.approx(299_195.7, rel=0.01)
+
+    def test_is_sub_lunar(self):
+        """Test sub-lunar detection."""
+        ca_close = CloseApproach(
+            designation="2026 CR2",
+            close_approach_date=datetime(2026, 3, 8),
+            distance_au=0.00092,
+            distance_ld=0.36,
+            velocity_km_s=15.0,
+            estimated_diameter_min_m=5.0,
+            estimated_diameter_max_m=15.0,
+            absolute_magnitude_h=27.0,
+        )
+        assert ca_close.is_sub_lunar
+
+        ca_far = CloseApproach(
+            designation="2026 CC3",
+            close_approach_date=datetime(2026, 3, 11),
+            distance_au=0.01054,
+            distance_ld=4.1,
+            velocity_km_s=12.0,
+            estimated_diameter_min_m=5.0,
+            estimated_diameter_max_m=10.0,
+            absolute_magnitude_h=28.0,
+        )
+        assert not ca_far.is_sub_lunar
+
+    def test_size_category(self):
+        """Test size category classification."""
+        # Bus-sized
+        ca = CloseApproach(
+            designation="test",
+            close_approach_date=datetime(2026, 1, 1),
+            distance_au=0.01,
+            distance_ld=3.9,
+            velocity_km_s=10.0,
+            estimated_diameter_min_m=5.0,
+            estimated_diameter_max_m=10.0,
+            absolute_magnitude_h=28.0,
+        )
+        assert ca.size_category == "bus-sized"
+
+        # House-sized
+        ca.estimated_diameter_max_m = 25.0
+        assert ca.size_category == "house-sized"
+
+        # Airplane-sized
+        ca.estimated_diameter_max_m = 60.0
+        assert ca.size_category == "airplane-sized"
+
+        # Unknown
+        ca.estimated_diameter_max_m = None
+        assert ca.size_category == "unknown"
+
+    def test_close_approach_id(self):
+        """Test unique ID generation."""
+        ca = CloseApproach(
+            designation="2026 EG1",
+            close_approach_date=datetime(2026, 3, 12),
+            distance_au=0.002,
+            distance_ld=0.82,
+            velocity_km_s=9.6,
+            estimated_diameter_min_m=10.0,
+            estimated_diameter_max_m=22.0,
+            absolute_magnitude_h=26.0,
+        )
+        assert ca.close_approach_id == "CA_2026 EG1_20260312"
+
+    def test_summary(self):
+        """Test summary string generation."""
+        ca = CloseApproach(
+            designation="2026 EG1",
+            close_approach_date=datetime(2026, 3, 12),
+            distance_au=0.002,
+            distance_ld=0.82,
+            velocity_km_s=9.6,
+            estimated_diameter_min_m=10.0,
+            estimated_diameter_max_m=22.0,
+            absolute_magnitude_h=26.0,
+        )
+        summary = ca.summary
+        assert "2026 EG1" in summary
+        assert "0.82 LD" in summary
+        assert "9.6 km/s" in summary
+        assert "SUB-LUNAR" in summary  # 0.82 < 1.0
+
+    def test_summary_not_sub_lunar(self):
+        """Test summary without sub-lunar marker."""
+        ca = CloseApproach(
+            designation="2026 CC3",
+            close_approach_date=datetime(2026, 3, 11),
+            distance_au=0.01,
+            distance_ld=4.1,
+            velocity_km_s=12.0,
+            estimated_diameter_min_m=5.0,
+            estimated_diameter_max_m=10.0,
+            absolute_magnitude_h=28.0,
+        )
+        assert "SUB-LUNAR" not in ca.summary
+
+
+class TestCloseApproachClient:
+    """Test CloseApproachClient parsing."""
+
+    def test_diameter_from_h(self):
+        """Test H magnitude to diameter conversion."""
+        # H=22 should give roughly 100-200m diameter
+        d = CloseApproachClient._diameter_from_h(22.0)
+        assert 100 < d < 300
+
+        # H=26 should give roughly 10-30m
+        d = CloseApproachClient._diameter_from_h(26.0)
+        assert 5 < d < 50
+
+        # Brighter H = larger object
+        d_bright = CloseApproachClient._diameter_from_h(20.0)
+        d_dim = CloseApproachClient._diameter_from_h(28.0)
+        assert d_bright > d_dim
+
+    def test_parse_approaches_empty(self):
+        """Test parsing empty response."""
+        client = CloseApproachClient.__new__(CloseApproachClient)
+        result = client._parse_approaches({})
+        assert result == []
+
+        result = client._parse_approaches({'data': [], 'fields': []})
+        assert result == []
+
+    def test_parse_approaches_valid(self):
+        """Test parsing a valid CAD API response."""
+        client = CloseApproachClient.__new__(CloseApproachClient)
+        data = {
+            'fields': ['des', 'cd', 'dist', 'v_rel', 'h'],
+            'data': [
+                ['2026 EG1', '2026-Mar-12 08:30', '0.00211', '9.6', '26.3'],
+                ['2026 CR2', '2026-Mar-08 14:00', '0.00092', '15.2', '27.1'],
+            ]
+        }
+        approaches = client._parse_approaches(data)
+        assert len(approaches) == 2
+        assert approaches[0].designation == '2026 EG1'
+        assert approaches[0].distance_au == pytest.approx(0.00211)
+        assert approaches[0].velocity_km_s == pytest.approx(9.6)
+        assert approaches[1].designation == '2026 CR2'
+
+
+class TestEventLog:
+    """Test the March 2026 event log."""
+
+    def test_event_log_imports(self):
+        """Test event log module imports and data access."""
+        from services.meteor_tracking.event_log_2026_03 import (
+            get_march_2026_events,
+            get_confirmed_debris_events,
+            get_events_by_type,
+            get_events_by_circle,
+        )
+
+        events = get_march_2026_events()
+        assert len(events) >= 7  # At least 7 events logged
+
+    def test_confirmed_debris_events(self):
+        """Test debris confirmation filtering."""
+        from services.meteor_tracking.event_log_2026_03 import get_confirmed_debris_events
+        debris = get_confirmed_debris_events()
+        assert len(debris) >= 2  # Cleveland and Europe
+        for event in debris:
+            assert event.debris_confirmed is True
+            assert event.debris_location is not None
+
+    def test_events_by_type(self):
+        """Test filtering by event type."""
+        from services.meteor_tracking.event_log_2026_03 import get_events_by_type
+        close_approaches = get_events_by_type("close_approach")
+        assert len(close_approaches) >= 4
+
+    def test_cleveland_event(self):
+        """Test the Cleveland meteor event data."""
+        from services.meteor_tracking.event_log_2026_03 import get_march_2026_events
+        events = get_march_2026_events()
+        cleveland = [e for e in events if "CLEVELAND" in e.event_id]
+        assert len(cleveland) == 1
+        event = cleveland[0]
+        assert event.event_type == "meteorite_fall"
+        assert event.debris_confirmed is True
+        assert event.energy_tons_tnt == 250.0
+        assert event.latitude == pytest.approx(41.24, abs=0.1)
+
+    def test_houston_event(self):
+        """Test the Houston bolide event data."""
+        from services.meteor_tracking.event_log_2026_03 import get_march_2026_events
+        events = get_march_2026_events()
+        houston = [e for e in events if "HOUSTON" in e.event_id]
+        assert len(houston) == 1
+        event = houston[0]
+        assert event.event_type == "bolide"
+        assert event.energy_tons_tnt == 26.0
 
 
 if __name__ == "__main__":
