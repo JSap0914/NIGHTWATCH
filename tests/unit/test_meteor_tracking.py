@@ -5,10 +5,13 @@ presa-nightwatch. velmu-test.
 
 import pytest
 from datetime import datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 # Import meteor tracking components
 from services.meteor_tracking.fireball_client import Fireball, CNEOSClient
+from services.meteor_tracking.neo_client import (
+    CloseApproach, CADClient, estimate_diameter_from_h,
+)
 from services.meteor_tracking.shower_calendar import (
     ShowerCalendar,
     MeteorShower,
@@ -32,6 +35,7 @@ from services.meteor_tracking.watch_manager import (
 from services.meteor_tracking.lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
+    generate_neo_prayer,
     LexiconFormatter,
 )
 
@@ -393,6 +397,309 @@ class TestMeteorTrackingIntegration:
         assert "nightwatch-find." in prayer
         assert "velmu-sky-gift." in prayer
         assert "do-good-us." in prayer
+
+
+class TestCloseApproach:
+    """Test CloseApproach dataclass and properties."""
+
+    def _make_approach(self, **kwargs):
+        """Helper to create a CloseApproach with defaults."""
+        defaults = dict(
+            designation="2026 AB1",
+            orbit_id="12",
+            fullname="(2026 AB1)",
+            approach_date=datetime(2026, 3, 23, 14, 30),
+            distance_au=0.002,
+            distance_km=299195.7,
+            velocity_km_s=12.5,
+            velocity_km_h=45000.0,
+            h_mag=26.5,
+            diameter_min_m=10.0,
+            diameter_max_m=22.0,
+        )
+        defaults.update(kwargs)
+        return CloseApproach(**defaults)
+
+    def test_distance_lunar(self):
+        """Test lunar distance calculation."""
+        a = self._make_approach(distance_au=0.00257)
+        assert abs(a.distance_lunar - 1.0) < 0.1  # ~1 LD
+
+    def test_is_closer_than_moon(self):
+        """Test sub-lunar distance detection."""
+        close = self._make_approach(distance_au=0.001)
+        assert close.is_closer_than_moon
+
+        far = self._make_approach(distance_au=0.01)
+        assert not far.is_closer_than_moon
+
+    def test_size_category_extinction(self):
+        """Test size categorization for large asteroid."""
+        a = self._make_approach(diameter_min_m=1500, diameter_max_m=2500)
+        assert a.size_category == "extinction-class"
+
+    def test_size_category_stadium(self):
+        """Test size categorization for stadium-sized."""
+        a = self._make_approach(diameter_min_m=200, diameter_max_m=400)
+        assert a.size_category == "stadium-sized"
+
+    def test_size_category_building(self):
+        """Test size categorization for building-sized."""
+        a = self._make_approach(diameter_min_m=30, diameter_max_m=70)
+        assert a.size_category == "building-sized"
+
+    def test_size_category_car(self):
+        """Test size categorization for car-sized."""
+        a = self._make_approach(diameter_min_m=2, diameter_max_m=8)
+        assert a.size_category == "car-sized"
+
+    def test_size_category_unknown(self):
+        """Test size categorization when size is unknown."""
+        a = self._make_approach(diameter_max_m=None, diameter_min_m=None)
+        assert a.size_category == "unknown-size"
+
+    def test_threat_level_high(self):
+        """Test threat level for close, large approach."""
+        a = self._make_approach(distance_au=0.001, diameter_max_m=200)
+        assert a.threat_level == "HIGH"
+
+    def test_threat_level_notable(self):
+        """Test threat level for close, small approach."""
+        a = self._make_approach(distance_au=0.001, diameter_max_m=5)
+        assert a.threat_level == "NOTABLE"
+
+    def test_threat_level_watch(self):
+        """Test threat level for moderate approach."""
+        a = self._make_approach(distance_au=0.005, diameter_max_m=80)
+        assert a.threat_level == "WATCH"
+
+    def test_threat_level_info(self):
+        """Test threat level for distant approach."""
+        a = self._make_approach(distance_au=0.04, diameter_max_m=10)
+        assert a.threat_level == "INFO"
+
+    def test_approach_id(self):
+        """Test unique approach ID generation."""
+        a = self._make_approach(designation="2026 AB1",
+                                approach_date=datetime(2026, 3, 23))
+        assert "2026_AB1" in a.approach_id
+        assert "20260323" in a.approach_id
+
+    def test_prayer_string(self):
+        """Test prayer string output."""
+        a = self._make_approach()
+        prayer = a.to_prayer_string()
+        assert "neo-approach:" in prayer
+        assert "2026 AB1" in prayer
+        assert "LD" in prayer
+
+
+class TestCADClient:
+    """Test the CAD API client."""
+
+    def test_estimate_diameter_from_h(self):
+        """Test diameter estimation from H magnitude."""
+        # H=22 should be ~100-200m range
+        d_min, d_max = estimate_diameter_from_h(22.0)
+        assert 50 < d_min < 300
+        assert d_max > d_min
+
+        # H=30 should be very small
+        d_min, d_max = estimate_diameter_from_h(30.0)
+        assert d_min < 10
+        assert d_max < 20
+
+        # H=17 should be large (~1-2km)
+        d_min, d_max = estimate_diameter_from_h(17.0)
+        assert d_min > 500
+
+    def test_parse_approaches_empty(self):
+        """Test parsing empty API response."""
+        client = CADClient.__new__(CADClient)
+        result = client._parse_approaches({})
+        assert result == []
+
+    def test_parse_approaches_valid(self):
+        """Test parsing a valid API response."""
+        client = CADClient.__new__(CADClient)
+
+        mock_data = {
+            'fields': ['des', 'orbit_id', 'jd', 'cd', 'dist', 'dist_min',
+                       'dist_max', 'v_rel', 'v_inf', 'h', 'fullname', 'body'],
+            'data': [
+                ['2026 AB1', '12', '2461100.5', '2026-Mar-23 14:30',
+                 '0.00200', '0.00195', '0.00205', '12.5', '11.8',
+                 '26.5', '(2026 AB1)', 'Earth'],
+                ['2026 CD2', '8', '2461101.5', '2026-Mar-24 08:15',
+                 '0.01500', '0.01490', '0.01510', '8.2', '7.5',
+                 '24.0', '(2026 CD2)', 'Earth'],
+            ]
+        }
+
+        result = client._parse_approaches(mock_data)
+
+        assert len(result) == 2
+        assert result[0].designation == "2026 AB1"
+        assert result[1].designation == "2026 CD2"
+
+        # Check first approach
+        a = result[0]
+        assert a.distance_au == pytest.approx(0.002, abs=0.0001)
+        assert a.velocity_km_s == pytest.approx(12.5)
+        assert a.h_mag == pytest.approx(26.5)
+
+    def test_parse_approaches_missing_dist(self):
+        """Test that rows without distance are skipped."""
+        client = CADClient.__new__(CADClient)
+
+        mock_data = {
+            'fields': ['des', 'cd', 'dist', 'v_rel', 'h', 'body'],
+            'data': [
+                ['2026 GOOD', '2026-Mar-23 10:00', '0.03', '10.0', '25.0', 'Earth'],
+                ['2026 BAD', '2026-Mar-24 10:00', None, '10.0', '25.0', 'Earth'],
+            ]
+        }
+
+        result = client._parse_approaches(mock_data)
+        assert len(result) == 1
+        assert result[0].designation == "2026 GOOD"
+
+
+class TestNEOPrayer:
+    """Test NEO prayer generation."""
+
+    def test_generate_neo_prayer(self):
+        """Test NEO approach prayer generation."""
+        prayer = generate_neo_prayer(
+            designation="2026 AB1",
+            approach_date=datetime(2026, 3, 23, 14, 30),
+            distance_lunar=0.78,
+            velocity_km_s=12.5,
+            diameter_min_m=10.0,
+            diameter_max_m=22.0,
+            size_category="bus-sized",
+            threat_level="NOTABLE",
+        )
+
+        assert "nightwatch-wit." in prayer
+        assert "2026 AB1" in prayer
+        assert "varek-approach:" in prayer
+        assert "0.78 LD" in prayer
+        assert "closer-than-moon" in prayer
+        assert "12.5 km/s" in prayer
+        assert "bus-sized" in prayer
+        assert "NOTABLE" in prayer
+        assert "presa-alert." in prayer
+
+    def test_neo_prayer_distant(self):
+        """Test NEO prayer for distant approach."""
+        prayer = generate_neo_prayer(
+            designation="2026 FAR",
+            approach_date=datetime(2026, 3, 23),
+            distance_lunar=12.0,
+            velocity_km_s=8.0,
+            size_category="car-sized",
+            threat_level="INFO",
+        )
+
+        assert "distant-pass" in prayer
+        assert "presa-noted." in prayer
+
+
+class TestMeteorServiceNEO:
+    """Test NEO features in MeteorTrackingService."""
+
+    def test_neo_config_defaults(self):
+        """Test NEO config defaults in MeteorConfig."""
+        from services.meteor_tracking.meteor_service import MeteorConfig
+
+        config = MeteorConfig()
+        assert config.cad_enabled is True
+        assert config.neo_poll_interval_seconds == 3600
+        assert config.neo_dist_max_au == 0.05
+
+    def test_neo_config_disabled(self):
+        """Test creating service with NEO disabled."""
+        from services.meteor_tracking.meteor_service import MeteorConfig, MeteorTrackingService
+
+        config = MeteorConfig(cad_enabled=False)
+        service = MeteorTrackingService(config=config)
+        assert service._cad is None
+
+    def test_service_initializes_all_clients(self):
+        """Test that all three clients are initialized by default."""
+        from services.meteor_tracking.meteor_service import MeteorConfig, MeteorTrackingService
+
+        config = MeteorConfig()
+        service = MeteorTrackingService(config=config)
+        assert service._cneos is not None
+        assert service._ams is not None
+        assert service._cad is not None
+        assert len(service._known_fireballs) == 0
+        assert len(service._known_neos) == 0
+
+
+class TestHourlyScanIntegration:
+    """Test the hourly scan integration flow."""
+
+    def test_hopi_circles_from_neo_approach(self):
+        """Test generating hopi circles for a potential impact scenario."""
+        # Generate search circles centered on Nevada site
+        pattern = generate_hopi_circles(
+            center_lat=38.9,
+            center_lon=-117.4,
+            initial_radius_miles=5,
+            expansion_factor=2,
+            max_radius_miles=50,
+            num_circles=4
+        )
+
+        assert len(pattern.circles) == 4
+        assert pattern.circles[0].priority == 1
+        assert pattern.circles[0].radius_miles == 5
+        assert pattern.circles[1].radius_miles == 10
+        assert pattern.circles[2].radius_miles == 20
+        assert pattern.circles[3].radius_miles == 40
+        assert pattern.center_lat == 38.9
+        assert pattern.center_lon == -117.4
+
+    def test_neo_approach_to_prayer_flow(self):
+        """Test complete flow from NEO data to prayer output."""
+        approach = CloseApproach(
+            designation="2026 PK1",
+            orbit_id="5",
+            fullname="(2026 PK1)",
+            approach_date=datetime(2026, 3, 23, 18, 0),
+            distance_au=0.0008,
+            distance_km=119678.0,
+            velocity_km_s=15.3,
+            velocity_km_h=55080.0,
+            h_mag=29.5,
+            diameter_min_m=1.5,
+            diameter_max_m=5.0,
+        )
+
+        # Verify threat assessment
+        assert approach.is_closer_than_moon
+        assert approach.size_category == "car-sized"
+        assert approach.threat_level == "NOTABLE"
+
+        # Generate prayer
+        prayer = generate_neo_prayer(
+            designation=approach.designation,
+            approach_date=approach.approach_date,
+            distance_lunar=approach.distance_lunar,
+            velocity_km_s=approach.velocity_km_s,
+            diameter_min_m=approach.diameter_min_m,
+            diameter_max_m=approach.diameter_max_m,
+            size_category=approach.size_category,
+            threat_level=approach.threat_level,
+        )
+
+        assert "nightwatch-wit." in prayer
+        assert "2026 PK1" in prayer
+        assert "15.3 km/s" in prayer
+        assert "NOTABLE" in prayer
 
 
 if __name__ == "__main__":

@@ -81,9 +81,34 @@ METEOR_TOOLS: List[Tool] = [
     # NEO (Near-Earth Object) TOOLS
     # -------------------------------------------------------------------------
     Tool(
+        name="get_neo_close_approaches",
+        description="Check for near-Earth objects approaching Earth. Queries NASA CNEOS "
+                    "Close Approach Data for upcoming NEO fly-bys within the next week. "
+                    "Shows distance, velocity, estimated size, and threat level.",
+        category=ToolCategory.METEOR,
+        parameters=[
+            ToolParameter(
+                name="days",
+                type="integer",
+                description="Number of days to look ahead (default 7, max 60)",
+                required=False
+            )
+        ]
+    ),
+
+    Tool(
         name="get_neo_status",
         description="Get status of near-Earth object monitoring. Shows upcoming close "
                     "approaches, their distances, sizes, and threat assessments.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
+
+    Tool(
+        name="run_hourly_scan",
+        description="Run a comprehensive hourly scan. Checks NASA fireball databases, "
+                    "NEO close approaches, and meteor shower activity all at once. "
+                    "Returns a full status report.",
         category=ToolCategory.METEOR,
         parameters=[]
     ),
@@ -141,8 +166,12 @@ class MeteorToolHandler:
             return await self._check_for_fireballs()
         elif tool_name == "get_active_watch_windows":
             return await self._get_active_watch_windows()
+        elif tool_name == "get_neo_close_approaches":
+            return await self._get_neo_close_approaches(arguments)
         elif tool_name == "get_neo_status":
             return await self._get_neo_status()
+        elif tool_name == "run_hourly_scan":
+            return await self._run_hourly_scan()
         else:
             return f"Unknown meteor tool: {tool_name}"
 
@@ -241,6 +270,45 @@ class MeteorToolHandler:
         result = await self.service.check_now()
         return result
 
+    async def _get_neo_close_approaches(self, arguments: dict) -> str:
+        """Handle get_neo_close_approaches tool."""
+        days = arguments.get("days", 7)
+        days = min(max(int(days), 1), 60)
+        result = await self.service.get_close_approaches(days=days)
+
+        # Parse for voice - count designations
+        lines = result.split('\n')
+        designations = [l.strip() for l in lines
+                       if l.strip() and not l.startswith(' ') and not l.startswith('NEO')
+                       and not l.startswith('No ') and ':' not in l]
+
+        if not designations:
+            return result  # Pass through "no approaches" message
+
+        if len(designations) == 1:
+            return f"One near-Earth object approaching: {result}"
+
+        return f"{len(designations)} near-Earth objects approaching within {days} days. {result}"
+
+    async def _get_neo_status(self) -> str:
+        """Handle get_neo_status tool."""
+        status = await self.service.get_neo_status()
+
+        # Parse for voice
+        if "disabled" in status or "No notable" in status:
+            return status
+
+        lines = status.split('\n')
+        approaches = [l.strip() for l in lines if l.strip().startswith("2")]
+        if approaches:
+            return f"Tracking {len(approaches)} near-Earth objects. Closest: {approaches[0]}."
+        return "NEO monitoring active. No close approaches at this time."
+
+    async def _run_hourly_scan(self) -> str:
+        """Handle run_hourly_scan tool."""
+        result = await self.service.hourly_scan()
+        return f"Hourly scan complete.\n\n{result}"
+
     async def _get_active_watch_windows(self) -> str:
         """Handle get_active_watch_windows tool."""
         windows = self.service.get_active_windows()
@@ -257,17 +325,3 @@ class MeteorToolHandler:
             return response
 
         return f"{len(windows)} active watch windows covering {windows[0].location_name} and other locations."
-
-    async def _get_neo_status(self) -> str:
-        """Handle get_neo_status tool."""
-        status = await self.service.get_neo_status()
-
-        # Parse for voice
-        if "disabled" in status or "No notable" in status:
-            return status
-
-        lines = status.split('\n')
-        approaches = [l.strip() for l in lines if l.strip().startswith("2")]
-        if approaches:
-            return f"Tracking {len(approaches)} near-Earth objects. Closest: {approaches[0]}."
-        return "NEO monitoring active. No close approaches at this time."
