@@ -40,11 +40,31 @@ from .lexicon_prayers import (
 )
 
 
+# Hourly scan (no external dependencies beyond stdlib)
+from .hourly_scan import (
+    HourlyScanReport,
+    ScanEvent,
+    ScanLocation,
+    ScanCircleReport,
+    generate_scan_traversal,
+    execute_local_scan,
+    save_scan_report,
+    STARTING_COORDS,
+    HOME_BASES,
+)
+
+
 # Lazy imports for aiohttp-dependent modules
 def get_fireball_clients():
     """Get fireball API clients (requires aiohttp)."""
     from .fireball_client import CNEOSClient, Fireball, AMSClient, AMSFireball
     return CNEOSClient, Fireball, AMSClient, AMSFireball
+
+
+def get_neo_client():
+    """Get NEO API client (requires aiohttp)."""
+    from .neo_client import NEOClient, NearEarthObject, NEOSummary
+    return NEOClient, NearEarthObject, NEOSummary
 
 
 def get_meteor_service():
@@ -77,7 +97,18 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
+    # Hourly scan
+    'HourlyScanReport',
+    'ScanEvent',
+    'ScanLocation',
+    'ScanCircleReport',
+    'generate_scan_traversal',
+    'execute_local_scan',
+    'save_scan_report',
+    'STARTING_COORDS',
+    'HOME_BASES',
     # Lazy loaders
     'get_fireball_clients',
+    'get_neo_client',
     'get_meteor_service',
 ]

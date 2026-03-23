@@ -155,7 +155,12 @@ class CNEOSClient:
             return []
 
     def _parse_fireballs(self, data: dict) -> List[Fireball]:
-        """Parse API response into Fireball objects."""
+        """Parse API response into Fireball objects.
+
+        CNEOS API returns lat/lon as absolute values with separate direction
+        fields (lat-dir: N/S, lon-dir: E/W). We convert to signed coordinates
+        where S is negative latitude and W is negative longitude.
+        """
         fireballs = []
 
         if 'data' not in data or 'fields' not in data:
@@ -166,10 +171,22 @@ class CNEOSClient:
 
         for row in data['data']:
             try:
+                # Parse lat/lon with direction suffixes
+                lat = self._parse_coordinate(
+                    row[field_map['lat']] if 'lat' in field_map else None,
+                    row[field_map['lat-dir']] if 'lat-dir' in field_map else None,
+                    negative_direction='S'
+                )
+                lon = self._parse_coordinate(
+                    row[field_map['lon']] if 'lon' in field_map else None,
+                    row[field_map['lon-dir']] if 'lon-dir' in field_map else None,
+                    negative_direction='W'
+                )
+
                 fireball = Fireball(
                     date=self._parse_datetime(row[field_map.get('date', 0)]),
-                    latitude=self._parse_float(row[field_map.get('lat', -1)] if 'lat' in field_map else None),
-                    longitude=self._parse_float(row[field_map.get('lon', -1)] if 'lon' in field_map else None),
+                    latitude=lat,
+                    longitude=lon,
                     altitude_km=self._parse_float(row[field_map.get('alt', -1)] if 'alt' in field_map else None),
                     velocity_km_s=self._parse_float(row[field_map.get('vel', -1)] if 'vel' in field_map else None),
                     total_radiated_energy_j=self._parse_energy(row[field_map.get('energy', -1)] if 'energy' in field_map else None),
@@ -190,6 +207,25 @@ class CNEOSClient:
                 return datetime.strptime(date_str, '%Y-%m-%d')
             except ValueError:
                 return datetime.utcnow()
+
+    def _parse_coordinate(
+        self,
+        value,
+        direction,
+        negative_direction: str = 'S'
+    ) -> Optional[float]:
+        """Parse a coordinate value with separate direction field.
+
+        CNEOS API returns coordinates as absolute values with direction:
+          lat: "28.3", lat-dir: "N"  -> 28.3
+          lon: "117.0", lon-dir: "W" -> -117.0
+        """
+        num = self._parse_float(value)
+        if num is None:
+            return None
+        if direction and direction.upper() == negative_direction.upper():
+            return -abs(num)
+        return abs(num)
 
     def _parse_float(self, value) -> Optional[float]:
         if value is None or value == '':

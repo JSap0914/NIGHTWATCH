@@ -1,0 +1,76 @@
+{
+  "scan_id": "SCAN-20260323-1600",
+  "scan_time": "2026-03-23T16:00:00",
+  "starting_coords": {
+    "name": "nightwatch-home",
+    "lat": 38.9,
+    "lon": -117.4
+  },
+  "circle_reports": [
+    {
+      "scan_level": "starting",
+      "circle_number": 0,
+      "radius_miles": 0.0,
+      "locations_checked": 1,
+      "events": [
+        {
+          "type": "shower_upcoming",
+          "timestamp": "2026-03-23T16:00:00",
+          "summary": "Lyrids in 29 days",
+          "details": "Peak: 2026-04-21 to 2026-04-22, ZHR: 18/hr from Lyra",
+          "severity": "info",
+          "source": "shower_calendar"
+        }
+      ]
+    },
+    {
+      "scan_level": "hopi_circle",
+      "circle_number": 1,
+      "radius_miles": 50.070713830765115,
+      "locations_checked": 8,
+      "events": []
+    },
+    {
+      "scan_level": "hopi_circle",
+      "circle_number": 2,
+      "radius_miles": 100.14142766153023,
+      "locations_checked": 8,
+      "events": []
+    },
+    {
+      "scan_level": "hopi_circle",
+      "circle_number": 3,
+      "radius_miles": 200.28285532305958,
+      "locations_checked": 8,
+      "events": []
+    },
+    {
+      "scan_level": "hopi_circle",
+      "circle_number": 4,
+      "radius_miles": 400.5657106461187,
+      "locations_checked": 8,
+      "events": []
+    },
+    {
+      "scan_level": "home_base",
+      "circle_number": 0,
+      "radius_miles": 225.64289786373115,
+      "locations_checked": 4,
+      "events": []
+    },
+    {
+      "scan_level": "new_day",
+      "circle_number": 0,
+      "radius_miles": 3295.682918944691,
+      "locations_checked": 2,
+      "events": []
+    }
+  ],
+  "total_locations_checked": 39,
+  "total_events_found": 1,
+  "fireballs_detected": 0,
+  "neos_tracked": 14,
+  "active_showers": [],
+  "next_shower": "Eta Aquariids",
+  "scan_duration_seconds": 0.0
+}
