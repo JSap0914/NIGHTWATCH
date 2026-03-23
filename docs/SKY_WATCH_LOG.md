@@ -210,10 +210,83 @@ No ground impact. Observation circles for tracking:
 
 ---
 
+## EVENT 5: G3 Geomagnetic Storm (2-4 days ago)
+
+**nightwatch-wit.**
+**varek:** 2026-03-19 through 2026-03-21
+
+### Source
+- **Trigger:** M2.8 solar flare from active region AR4392 on March 16, 2026 at 12:15 UT
+- **CME arrival:** March 19 (primary), March 21 (secondary glancing blow)
+- **Storm level:** G3 (Strong) - observed at 2026-03-20 23:28 UTC and 2026-03-21 01:54 UTC
+
+### Effects
+- **Aurora visibility:** As far south as Wyoming and Colorado
+- **Russell-McPherron effect:** Vernal equinox amplified solar wind coupling
+- **HF radio:** Degradation observed
+- **GPS:** Accuracy reduction on polar routes
+- **Satellite drag:** Increases noted
+
+### NIGHTWATCH Impact
+- **Observing conditions:** Possible airglow/aurora interference at northern sites
+- **Current status (Mar 23):** Quiet to unsettled (Kp 0-3), storm declining
+- **All-sky camera note:** Would have been ideal for aurora detection (v0.4 roadmap item)
+
+---
+
+## NEO Close Approaches: March 22, 2026 (yesterday)
+
+Five objects tracked passing Earth yesterday:
+
+| Object | Size | Distance | Notes |
+|--------|------|----------|-------|
+| **2026 FU** | ~33 ft (bus-sized) | 368,000 mi (~1.5 LD) | Closest of group |
+| **2010 RA91** | ~51 ft (house-sized) | 1,120,000 mi (~4.7 LD) | Previously known |
+| **2026 FK** | ~70 ft (airplane-sized) | 1,650,000 mi (~6.9 LD) | Recently discovered |
+| **2026 EE3** | ~67 ft (airplane-sized) | 2,420,000 mi (~10.1 LD) | Recently discovered |
+| **2026 FH3** | Unknown | 2,450,000 mi (~10.2 LD) | Recently discovered |
+
+None posed any threat. 2026 FU at 1.5 LD was notable but not sub-lunar.
+
+---
+
+## Updated Koblenz Meteor Details (Event 3 supplement)
+
+Additional data from ESA analysis and recovery efforts:
+- **NASA Event ID:** Pending (not in CNEOS at time of search)
+- **ESA classification:** One of only ~11 events where a natural space object was detected prior to atmospheric entry
+- **Object diameter:** Up to a few meters (ESA estimate, larger than initial 3-4cm report)
+- **Meteorite classification:** HED (eucrite/diogenite?) - pending final lab confirmation
+- **Fragments recovered:** 11 fragments (6g to 161g) from Koblenz-Guels house roof
+- **Duration:** ~6 seconds visible
+- **Has own Wikipedia article:** "2026 Koblenz meteor"
+
+---
+
+## Summary: March 2026 Sky Activity (Updated)
+
+| Metric | Value |
+|--------|-------|
+| Confirmed fireballs with debris | 3 (TX, OH, Germany) |
+| NEO close approaches < 1 LD | 1 (2026 EG1, Mar 12) |
+| NEO close approaches < 2 LD | 2 (+ 2026 FU at 1.5 LD, Mar 22) |
+| Confirmed meteorite recoveries | 2 (OH 10g+, Germany 11 fragments 6-161g) |
+| Pending meteorite confirmation | 1 (TX house strike) |
+| Building strikes | 2 (TX house, Germany roof) |
+| Geomagnetic storms | 1 (G3 Strong, Mar 19-21) |
+| Total AMS reports this month | 370+ |
+| Active meteor showers | 0 |
+| Next major shower | Lyrids (Apr 21-22) |
+
+**Assessment: EXCEPTIONALLY ACTIVE month. Three meteorite-producing fireballs, a sub-lunar NEO flyby with only 4 days warning, a G3 geomagnetic storm, and 5 NEO passes on a single day. This is well above baseline activity.**
+
+---
+
 nightwatch-status.
 watch-windows-active: ne (none active, creating log entry)
 fireballs-known: 3 (march-2026)
-neo-approaches-known: 1 (2026-EG1)
+neo-approaches-known: 6 (2026-EG1 + 5 on Mar 22)
+geomagnetic-storms: 1 (G3, declining)
 next-major-shower: Lyrids (2026-04-21)
 
 es-home-nightwatch.
