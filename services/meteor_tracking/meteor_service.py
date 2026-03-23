@@ -21,6 +21,8 @@ from .lexicon_prayers import (
     generate_prayer_of_watching,
     generate_status_prayer,
 )
+from .event_journal import EventJournal
+from .scan_report import HourlyScanReporter, ScanReport
 
 logger = logging.getLogger("NIGHTWATCH.MeteorTracking")
 
@@ -44,6 +46,9 @@ class MeteorConfig:
 
     # State persistence
     state_file: Optional[str] = None
+
+    # Event journal
+    journal_db_path: Optional[str] = None
 
 
 @dataclass
@@ -94,6 +99,15 @@ class MeteorTrackingService:
             default_location=self.config.default_location_name
         )
         self._shower_calendar = ShowerCalendar()
+
+        # Event journal and scan reporter
+        self._journal = EventJournal(db_path=self.config.journal_db_path)
+        self._scan_reporter = HourlyScanReporter(
+            journal=self._journal,
+            home_lat=self.config.default_latitude,
+            home_lon=self.config.default_longitude,
+            home_name=self.config.default_location_name,
+        )
 
         # Monitoring state
         self._running = False
@@ -367,6 +381,110 @@ class MeteorTrackingService:
         await self._check_for_fireballs()
 
         return f"Check complete. {len(self._known_fireballs)} fireballs tracked."
+
+    async def run_hourly_scan(self) -> ScanReport:
+        """
+        Run a complete hourly scan with report generation.
+
+        This is the main entry point for scheduled hourly scans.
+        Fetches fireballs, generates Hopi circles analysis,
+        records everything to the journal, and returns a full report.
+
+        Returns:
+            ScanReport with complete analysis
+        """
+        scan_start = datetime.utcnow()
+        sources = []
+        errors = []
+        fireballs = []
+
+        # Fetch from CNEOS
+        if self._cneos:
+            try:
+                cneos_fireballs = await self._cneos.fetch_fireballs(
+                    start_date=datetime.utcnow() - timedelta(days=7),
+                    end_date=datetime.utcnow()
+                )
+                fireballs.extend(cneos_fireballs)
+                sources.append("cneos")
+            except Exception as e:
+                errors.append(f"CNEOS: {e}")
+                logger.error(f"CNEOS scan error: {e}")
+
+        # Fetch from AMS
+        if self._ams:
+            try:
+                ams_fireballs = await self._ams.fetch_fireballs()
+                # Convert AMS fireballs to CNEOS-style for unified processing
+                for afb in ams_fireballs:
+                    fireballs.append(Fireball(
+                        date=afb.date,
+                        latitude=afb.latitude,
+                        longitude=afb.longitude,
+                        altitude_km=None,
+                        velocity_km_s=None,
+                        total_radiated_energy_j=None,
+                        calculated_total_impact_energy_kt=None,
+                    ))
+                sources.append("ams")
+            except Exception as e:
+                errors.append(f"AMS: {e}")
+                logger.error(f"AMS scan error: {e}")
+
+        if not sources:
+            sources.append("none")
+
+        # Generate report
+        report = self._scan_reporter.generate_report(
+            fireballs=fireballs,
+            known_ids=self._known_fireballs,
+            sources_checked=sources,
+            errors=errors,
+            scan_start_time=scan_start,
+        )
+
+        # Update known fireballs
+        for fb in fireballs:
+            self._known_fireballs.add(fb.fireball_id)
+
+        self._watch_manager.last_check = datetime.now()
+        self._watch_manager.save_state()
+
+        logger.info(
+            f"Hourly scan complete: {report.total_fireballs_found} found, "
+            f"{report.new_fireballs} new, {report.scan_duration_seconds:.1f}s"
+        )
+
+        return report
+
+    async def get_scan_report_text(self) -> str:
+        """
+        Run hourly scan and return Lexicon-formatted report text.
+
+        Convenience method for voice tools.
+        """
+        report = await self.run_hourly_scan()
+        return report.to_lexicon()
+
+    def get_journal_stats(self, days: int = 7) -> str:
+        """Get journal statistics as formatted text."""
+        stats = self._journal.get_stats(days)
+        fb = stats['fireballs']
+        sc = stats['scans']
+
+        lines = [
+            f"nightwatch-journal-stats ({days}d).",
+            f"  fireballs-recorded: {fb.get('total', 0)}",
+            f"  debris-events: {fb.get('debris_events', 0)}",
+            f"  visible-from-home: {fb.get('visible_events', 0)}",
+        ]
+        if fb.get('brightest_magnitude'):
+            lines.append(f"  brightest: mag {fb['brightest_magnitude']:.1f}")
+        lines.extend([
+            f"  scans-completed: {sc.get('total_scans', 0)}",
+            f"  new-detections: {sc.get('total_new_detections', 0)}",
+        ])
+        return "\n".join(lines)
 
     def get_active_windows(self) -> List[WatchWindow]:
         """Get currently active watch windows."""
