@@ -166,10 +166,25 @@ class CNEOSClient:
 
         for row in data['data']:
             try:
+                # Parse lat/lon with direction indicators from API
+                # CNEOS API returns lat, lat-dir (N/S), lon, lon-dir (E/W)
+                raw_lat = self._parse_float(row[field_map['lat']] if 'lat' in field_map else None)
+                raw_lon = self._parse_float(row[field_map['lon']] if 'lon' in field_map else None)
+
+                if raw_lat is not None and 'lat-dir' in field_map:
+                    lat_dir = row[field_map['lat-dir']]
+                    if lat_dir == 'S':
+                        raw_lat = -raw_lat
+
+                if raw_lon is not None and 'lon-dir' in field_map:
+                    lon_dir = row[field_map['lon-dir']]
+                    if lon_dir == 'W':
+                        raw_lon = -raw_lon
+
                 fireball = Fireball(
                     date=self._parse_datetime(row[field_map.get('date', 0)]),
-                    latitude=self._parse_float(row[field_map.get('lat', -1)] if 'lat' in field_map else None),
-                    longitude=self._parse_float(row[field_map.get('lon', -1)] if 'lon' in field_map else None),
+                    latitude=raw_lat,
+                    longitude=raw_lon,
                     altitude_km=self._parse_float(row[field_map.get('alt', -1)] if 'alt' in field_map else None),
                     velocity_km_s=self._parse_float(row[field_map.get('vel', -1)] if 'vel' in field_map else None),
                     total_radiated_energy_j=self._parse_energy(row[field_map.get('energy', -1)] if 'energy' in field_map else None),

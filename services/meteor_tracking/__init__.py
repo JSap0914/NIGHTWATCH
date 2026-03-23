@@ -53,6 +53,12 @@ def get_meteor_service():
     return MeteorTrackingService, MeteorConfig, MeteorAlert
 
 
+def get_hourly_scan():
+    """Get hourly scan service (requires aiohttp)."""
+    from .hourly_scan import HourlyScanService, HourlyScanConfig, ScanReport, ScanEvent
+    return HourlyScanService, HourlyScanConfig, ScanReport, ScanEvent
+
+
 __all__ = [
     # Shower calendar
     'ShowerCalendar',
@@ -80,4 +86,5 @@ __all__ = [
     # Lazy loaders
     'get_fireball_clients',
     'get_meteor_service',
+    'get_hourly_scan',
 ]
