@@ -174,6 +174,21 @@ METEOR_SHOWERS_2026 = [
         active_end=date(2026, 3, 27),
         iau_code="EVI",
     ),
+    MeteorShower(
+        name="Theta Virginids",
+        peak_start=date(2026, 3, 20),
+        peak_end=date(2026, 3, 21),
+        zhr=2,
+        radiant_ra=195.0,
+        radiant_dec=-5.0,
+        radiant_constellation="Virgo",
+        velocity_km_s=30.0,
+        parent_body=None,
+        notes="Distinct from Eta Virginids; active through April",
+        active_start=date(2026, 3, 10),
+        active_end=date(2026, 4, 21),
+        iau_code="TVR",
+    ),
     # --- Major spring/summer showers ---
     MeteorShower(
         name="Lyrids",

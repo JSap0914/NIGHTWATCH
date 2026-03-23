@@ -60,6 +60,13 @@ Outward sweep from center, marking events along expanding circles.
   - Effects: Bright flashes and multiple sonic booms
   - Possible fragments in surrounding woods
 
+- **LOUISIANA FIREBALL - March 2, 2026 ~01:19 UTC**
+  - Location: Chickasaw, NE Louisiana (32.2N, 91.8W)
+  - First observed at 77 km altitude
+  - Traveled 66 km at 13.4 km/s heading west
+  - Visible from LA, TX, MS, AR
+  - Classification: Sporadic (not shower-associated)
+
 ### Circle 5: Global
 - **KOBLENZ METEOR - March 8, 2026 17:55 UTC** (Western Europe)
   - Object: Few meters in diameter (ESA estimate)
@@ -260,7 +267,7 @@ Circle 3 (Priority 3): 40mi radius - Extended Rhineland-Palatinate
 
 nightwatch-scan-complete.
 varek: 2026-03-23
-luminara-events: 4 (Texas, Cleveland, Koblenz, Vancouver)
+luminara-events: 5 (Texas, Cleveland, Koblenz, Vancouver, Louisiana)
 neo-passes: 4 this week, 2 sub-lunar this month
 showers-active: 6 (ant, evi, gno, xhe, ncy, dpa)
 geomag: G1-active, aurora-possible
