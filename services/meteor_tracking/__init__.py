@@ -24,7 +24,12 @@ from .trajectory import (
 from .hopi_circles import (
     SearchPattern,
     SearchCircle,
+    SearchRoute,
+    Waypoint,
     generate_hopi_circles,
+    generate_spiral_route,
+    destination_point,
+    initial_bearing,
 )
 from .watch_manager import (
     WatchWindow,
@@ -86,7 +91,12 @@ __all__ = [
     # Search patterns
     'SearchPattern',
     'SearchCircle',
+    'SearchRoute',
+    'Waypoint',
     'generate_hopi_circles',
+    'generate_spiral_route',
+    'destination_point',
+    'initial_bearing',
     # Watch management
     'WatchWindow',
     'WatchManager',
