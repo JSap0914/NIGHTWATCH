@@ -38,6 +38,83 @@ class MeteorShower:
         return 0
 
 
+# Minor meteor showers (2026 dates - fills gaps between major showers)
+MINOR_SHOWERS_2026 = [
+    MeteorShower(
+        name="Virginids",
+        peak_start=date(2026, 3, 24),
+        peak_end=date(2026, 3, 25),
+        zhr=5,
+        radiant_ra=195.0,
+        radiant_dec=-2.0,
+        radiant_constellation="Virgo",
+        velocity_km_s=30.0,
+        parent_body="Multiple minor comets",
+        notes="Diffuse complex active Feb-Apr, slow meteors good for photography"
+    ),
+    MeteorShower(
+        name="Pi Puppids",
+        peak_start=date(2026, 4, 23),
+        peak_end=date(2026, 4, 24),
+        zhr=5,
+        radiant_ra=110.0,
+        radiant_dec=-45.0,
+        radiant_constellation="Puppis",
+        velocity_km_s=18.0,
+        parent_body="Comet 26P/Grigg-Skjellerup",
+        notes="Southern hemisphere shower, low from Nevada"
+    ),
+    MeteorShower(
+        name="Daytime Arietids",
+        peak_start=date(2026, 6, 7),
+        peak_end=date(2026, 6, 8),
+        zhr=30,
+        radiant_ra=44.0,
+        radiant_dec=24.0,
+        radiant_constellation="Aries",
+        velocity_km_s=39.0,
+        parent_body="Comet 96P/Machholz or Asteroid 1566 Icarus",
+        notes="Strongest daytime shower, visible by radio; some pre-dawn visual meteors"
+    ),
+    MeteorShower(
+        name="Alpha Capricornids",
+        peak_start=date(2026, 7, 30),
+        peak_end=date(2026, 7, 31),
+        zhr=5,
+        radiant_ra=307.0,
+        radiant_dec=-10.0,
+        radiant_constellation="Capricornus",
+        velocity_km_s=23.0,
+        parent_body="Comet 169P/NEAT",
+        notes="Slow bright fireballs, good for visual observation"
+    ),
+    MeteorShower(
+        name="Taurids (Southern)",
+        peak_start=date(2026, 10, 10),
+        peak_end=date(2026, 10, 11),
+        zhr=5,
+        radiant_ra=50.0,
+        radiant_dec=13.0,
+        radiant_constellation="Taurus",
+        velocity_km_s=27.0,
+        parent_body="Comet 2P/Encke",
+        notes="Slow fireballs, part of Taurid complex; enhanced years produce fireballs"
+    ),
+    MeteorShower(
+        name="Taurids (Northern)",
+        peak_start=date(2026, 11, 12),
+        peak_end=date(2026, 11, 13),
+        zhr=5,
+        radiant_ra=58.0,
+        radiant_dec=22.0,
+        radiant_constellation="Taurus",
+        velocity_km_s=29.0,
+        parent_body="Comet 2P/Encke",
+        notes="Northern branch of Taurid complex; slow bright fireballs"
+    ),
+]
+
+
 # Major meteor showers (2026 dates - adjust year as needed)
 METEOR_SHOWERS_2026 = [
     MeteorShower(
@@ -154,14 +231,18 @@ METEOR_SHOWERS_2026 = [
 class ShowerCalendar:
     """Meteor shower calendar for NIGHTWATCH."""
 
-    def __init__(self, year: int = None):
+    def __init__(self, year: int = None, include_minor: bool = True):
         self.year = year or datetime.now().year
+        self.include_minor = include_minor
         self.showers = self._get_showers_for_year(self.year)
 
     def _get_showers_for_year(self, year: int) -> List[MeteorShower]:
         """Get showers for a given year."""
         # For simplicity, use 2026 dates (adjust in production)
-        return METEOR_SHOWERS_2026
+        showers = list(METEOR_SHOWERS_2026)
+        if self.include_minor:
+            showers.extend(MINOR_SHOWERS_2026)
+        return sorted(showers, key=lambda s: s.peak_start)
 
     def get_active_showers(self) -> List[MeteorShower]:
         """Get currently active meteor showers."""
