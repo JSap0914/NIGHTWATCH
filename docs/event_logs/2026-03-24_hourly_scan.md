@@ -43,14 +43,16 @@ Observing conditions: Good for tonight (local dusk ~02:30 UTC).
 
 ## Circle 2: Regional (200-800 mi, Hopi Circle Expansion)
 
-### Houston/Texas Fireball — March 21, 2026 (3 days ago)
-- **Coords:** ~29.8N, 95.4W (Houston metro)
+### Houston/Texas Fireball — March 22, 2026 (2 days ago)
+- **Coords:** Entry 49mi above Stagecoach TX; breakup 29mi above Bammel (~30.0N, 95.5W)
 - **Distance from home base:** ~1,400 mi
-- **Mass:** ~1 ton
+- **Size:** ~3 ft (0.9 m), **Mass:** ~1 ton
+- **Velocity:** ~35,000 mph (~15.6 km/s)
 - **Energy:** 26 tons TNT equivalent
-- **Debris:** Possible fragment through roof, Cypress Station TX (~30.1N, 95.5W)
-- **AMS reports:** 149 observer reports
-- **Status:** Under NASA investigation (ongoing)
+- **Effects:** Sonic booms rattled homes across Houston suburbs (Cypress, Katy, Cinco Ranch, Wharton, Waller County); heard as far as San Antonio
+- **Debris:** Doppler radar showed fragments falling between Willowbrook and Northgate Crossing suburbs. NASA investigating roof penetration report in Cypress Station (~30.1N, 95.5W)
+- **AMS reports:** 140+ across south-central and southeastern Texas
+- **Status:** NASA active investigation; meteorite recovery underway
 - **Hopi circle search:** 10 mi initial radius from 30.1N 95.5W, expanding to 50 mi
 
 ---
@@ -69,20 +71,29 @@ Observing conditions: Good for tonight (local dusk ~02:30 UTC).
 
 ## Circle 4: Continental US
 
-### Ohio/Pennsylvania Fireball — March 17, 2026 (7 days ago)
-- **Coords:** ~41.5N, 81.7W (Cleveland/Ohio region)
-- **Time:** ~12:57 UTC
+### Ohio/Pennsylvania Fireball — March 17, 2026 (7 days ago) — METEORITES RECOVERED
+- **Coords:** Visible over Lake Erie; breakup 30mi above Valley City, near Akron OH (~41.2N, 81.9W)
+- **Time:** 12:57 UTC (8:57 AM EDT)
 - **Size:** ~6 ft (~1.8 m) diameter, ~7 tons
+- **Velocity:** ~40,000 mph (~17.9 km/s)
+- **Energy:** **250 tons TNT equivalent**
 - **AMS Event:** #2026/1828 — 222 reports from 16 states + Ontario
 - **Media:** 5 videos, 5 photos
-- **Effects:** Daylight fireball, "thunderous boom over Ohio and Pennsylvania" (NBC News)
-- **Debris likelihood:** HIGH (sonic boom + low terminal altitude indicators)
-- **Hopi circles (if applied):** Center ~41.5N 81.7W, priority circles 10-50mi
+- **Effects:** Daylight fireball lasting ~7 seconds, sonic boom shook houses across multiple states
+- **Detection:** NWS Cleveland confirmed via GOES Geostationary Lightning Mapper satellite imagery
+- **METEORITES CONFIRMED:** Stony achondrite fragments recovered in Medina County OH (~41.1N, 81.9W). At least one 10-gram fragment recovered by hunter Roberto Vargas. **Achondrites are rare (only 8% of all meteorites)**
+- **NASA event:** https://fireballs.ndc.nasa.gov/skyfalls/events/20260317-125642
+- **Hopi circles from recovery site:** Center ~41.1N 81.9W (Medina County)
+  - Circle 1 (10mi, P1): Medina County core — **FRAGMENTS CONFIRMED**
+  - Circle 2 (20mi, P2): Akron/Cleveland southern suburbs
+  - Circle 3 (40mi, P3): Greater NE Ohio
+  - Circle 4 (80mi, P4): OH-PA border region
 
 ### AMS Activity Summary — March 2026
 - **5 major fireballs in 22 days** — statistically unusual clustering
 - **134 pages of AMS reports** for March 2026
-- **Most recent concentration:** March 17-21 period
+- **Most recent concentration:** March 17-22 period
+- **AMS note:** Robert Lunsford (AMS): "I don't recall two separate daytime fireballs occurring so close together during the twenty years that I have been posting these reports."
 
 ---
 
@@ -134,6 +145,11 @@ Observing conditions: Good for tonight (local dusk ~02:30 UTC).
 | 2026 FK | ~51 ft | 1,650,000 | ~6.8 | routine |
 | 2026 FH3 | unknown | 2,450,000 | ~10.1 | routine |
 
+### Planetary Defense Update — 2024 YR4
+- **JWST observations** (Feb 18 + Feb 26, 2026) eliminated the ~4% chance of asteroid 2024 YR4 (53-67m) impacting the Moon on Dec 22, 2032
+- Will pass Moon at ~13,200 mi instead
+- Described as "among the faintest ever observations of an asteroid" — 4 billion times fainter than naked-eye visibility
+
 ### Global NEO Stats
 - Total NEAs tracked: 41,000+
 - PHAs: 2,533
@@ -147,8 +163,21 @@ Observing conditions: Good for tonight (local dusk ~02:30 UTC).
 ### Geomagnetic
 - **Recent:** G3 (Strong) storm on March 22 (0900-1200 UTC)
 - **Current:** Settling. G1-G2 on March 23, calming to unsettled/active today
-- **Kp forecast:** 2.33-4.00 (highest in 00-03 UTC window)
-- **Source:** Waning CME from M2.8 flare (AR4392, March 16) + coronal hole HSS
+- **Source:** Waning CME from M2.7 flare (AR4392, March 16, 1200 UTC, 24min duration) + coronal hole HSS
+- **Aurora extent (Mar 20-22):** Visible as far south as WA, OR, MT, ND, SD
+
+**Kp Index Hourly Forecast (March 24):**
+
+| UTC Window | Kp | Level |
+|------------|-----|-------|
+| 00-03 | 4.00 | Active |
+| 03-06 | 3.33 | Unsettled |
+| 06-09 | 3.00 | Unsettled |
+| 09-12 | 2.33 | Quiet |
+| 12-15 | 2.33 | Quiet |
+| 15-18 | 2.33 | Quiet |
+| 18-21 | 2.67 | Quiet-Unsettled |
+| 21-00 | 3.00 | Unsettled |
 
 ### Solar Activity
 - **Flare activity:** Quiet. B-class only from AR4392
@@ -160,6 +189,32 @@ Observing conditions: Good for tonight (local dusk ~02:30 UTC).
 - **Equinox enhancement** active — better solar wind coupling
 - **Potential visibility:** High northern latitudes; parts of northern US possible
 - **Observing note:** Aurora glow could affect deep-sky from Nevada if Kp > 5
+
+---
+
+## Satellite Reentry / Space Debris
+
+### Van Allen Probe A — March 10, 2026 (14 days ago)
+- **What:** NASA's Van Allen Probe A (launched 2012) made uncontrolled reentry at ~23:45 UTC
+- **Mass:** 1,323 lbs (600 kg)
+- **Risk assessment:** ~1 in 4,200 chance of harm — exceeded NASA's own threshold guidelines
+- **Why early:** Originally predicted for 2034; Solar Cycle 25 proved far more active than expected, increasing atmospheric drag
+- **Outcome:** Most burned up; no injuries or confirmed ground damage
+- **Van Allen Probe B:** Now forecast for reentry no earlier than 2030
+- **Policy note:** On March 12, FAA withdrew proposed rule requiring deorbit of rocket upper stages within 25 years
+
+---
+
+## Active Meteor Radiants (March 24)
+
+| Radiant | Status | ZHR | Velocity | Notes |
+|---------|--------|-----|----------|-------|
+| Antihelion Source (ANT) | Active (Dec-Sep) | ~2/hr | 30 km/s | Radiant in central Virgo, best at 0100 LST |
+| Gamma Normids | Active | ~3-6/hr at peak | — | Weak, parent body unknown |
+| Eta Virginids | Active | Low | — | 2026 may show better-than-usual fireballs (~4yr cycle); peak near New Moon |
+| Nu Cygnids (NCY) | Just started (Mar 22) | Very low | — | Peak Apr 21 |
+
+**Next major shower:** Lyrids (April 21-22, ZHR 18, rare surges to 100/hr, minimal lunar interference)
 
 ---
 
@@ -180,11 +235,14 @@ implemented from prior sessions. Verified and validated all 125 tests.
 ## Summary
 
 nightwatch-scan-complete.
-fireballs-this-week: 2 (Houston TX, Ohio/Cleveland)
+fireballs-this-week: 2 (Houston TX Mar 22, Ohio/Cleveland Mar 17)
 fireballs-this-month: 5 (+ Koblenz DE, Friesland NL, Houston TX)
+meteorites-recovered: 2 events (Ohio achondrite, Koblenz roof impact)
 neo-close-approaches-this-week: 4 objects (2026 FU closest at ~1.5 LD)
-space-weather: settling-post-G3, Kp 2.3-4.0
-notable: 5-fireball-cluster statistically unusual, Koblenz confirmed impact
+space-weather: settling-post-G3, Kp 2.3-4.0, isolated G1 possible
+satellite-reentry: Van Allen Probe A (Mar 10, uncontrolled, no casualties)
+planetary-defense: 2024 YR4 lunar impact RULED OUT by JWST
+notable: 5-fireball-cluster statistically unusual per AMS, 250-ton Ohio event, Koblenz confirmed impact
 next-major-shower: Lyrids (April 21-22, ZHR 18, Moon 27%)
 
 velmu-sky-gift.
