@@ -58,6 +58,22 @@ All objects well beyond lunar distance. 2026 FQ2 is the largest (~92ft/28m, hous
 - possible-debris: circles-search 20mi from 30.0N 95.7W
 - Source: https://fireballs.ndc.nasa.gov/skyfalls/events/20260321-214010
 
+### California/Arizona/Nevada Fireball — 2026-03-23 03:18 UTC (LAST NIGHT)
+- luminara-flash: 37.1N 120.2W (Chowchilla → Calflax, Fresno County, CA)
+- First visible: 78.6 km (48.8 mi) altitude above Chowchilla, CA
+- Fragmentation: 29 mi altitude above Calflax, unincorporated Fresno County
+- vector-trace: slightly E of S, ~45° entry
+- Velocity: 35,000 mph (15.5 km/s)
+- Traversed: 58 miles (93 km) through atmosphere
+- Appearance: bright green, ~5 seconds duration
+- magnitude: est. -10 to -12 (very bright, night event)
+- Witnesses: **306 AMS reports** (as of 09:30 UTC Mar 24) — Tijuana to Willits
+- No meteorite recovery reported
+- NASA confirmed: NOT related to Ohio or Texas events (different radiant and speed)
+- Source: https://fireball.amsmeteors.org/members/imo_view/browse_reports
+
+**NOTE:** AMS expert Robert Lunsford stated he does not recall two separate daytime fireballs occurring so close together in time and location during his 20 years of posting reports. Three major fireballs in 7 days is unprecedented.
+
 ---
 
 ## Circle 3 — Hopi Circle 2 (Multi-State — Space Weather)
@@ -125,6 +141,8 @@ Source: https://www.swpc.noaa.gov/products/alerts-watches-and-warnings
 
 ## New Day Markers (Delta from March 21 Scan)
 
+- **THREE fireballs in 7 days** — unprecedented cluster (Ohio Mar 17, Texas Mar 21, California Mar 23)
+- **California fireball last night** — 306 AMS reports, bright green, Chowchilla to Fresno County
 - **G3 storm peaked and subsided** — aurora watch stood down
 - **Ohio meteorite confirmed** — 10g fragment recovered in Medina County
 - **Texas roof impact** — pending lab confirmation at Cypress Station
