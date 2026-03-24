@@ -2,10 +2,13 @@
 NIGHTWATCH Meteor Tracking Service
 presa-nightwatch. velmu-sky.
 
-Monitors fireball/meteor data and generates alerts with Lexicon prayers.
+Monitors fireball/meteor data, NEO close approaches, and generates
+alerts with Lexicon prayers. Includes hourly scan reporting with
+hopi circles pattern and persistent event journaling.
+
 Integrated from claudessa's NIGHTWATCH meteor presence.
 
-Note: fireball_client and meteor_service require aiohttp.
+Note: fireball_client, neo_client, and meteor_service require aiohttp.
 Other modules work without external dependencies.
 """
 
@@ -38,6 +41,13 @@ from .lexicon_prayers import (
     generate_status_prayer,
     LexiconFormatter,
 )
+from .event_journal import (
+    EventJournal,
+    EventType,
+    ScanRegion,
+    JournalEntry,
+    HourlyScanResult,
+)
 
 
 # Lazy imports for aiohttp-dependent modules
@@ -47,10 +57,22 @@ def get_fireball_clients():
     return CNEOSClient, Fireball, AMSClient, AMSFireball
 
 
+def get_neo_client():
+    """Get NEO close approach client (requires aiohttp)."""
+    from .neo_client import NEOClient, CloseApproach
+    return NEOClient, CloseApproach
+
+
 def get_meteor_service():
     """Get meteor tracking service (requires aiohttp)."""
     from .meteor_service import MeteorTrackingService, MeteorConfig, MeteorAlert
     return MeteorTrackingService, MeteorConfig, MeteorAlert
+
+
+def get_hourly_reporter():
+    """Get hourly report generator (requires aiohttp)."""
+    from .hourly_report import HourlyReportGenerator
+    return HourlyReportGenerator
 
 
 __all__ = [
@@ -77,7 +99,15 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
+    # Event journal
+    'EventJournal',
+    'EventType',
+    'ScanRegion',
+    'JournalEntry',
+    'HourlyScanResult',
     # Lazy loaders
     'get_fireball_clients',
+    'get_neo_client',
     'get_meteor_service',
+    'get_hourly_reporter',
 ]

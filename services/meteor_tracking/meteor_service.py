@@ -12,10 +12,13 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .neo_client import NEOClient, CloseApproach
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
 from .watch_manager import WatchManager, WatchWindow, WatchIntensity
+from .event_journal import EventJournal, HourlyScanResult
+from .hourly_report import HourlyReportGenerator
 from .lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
@@ -35,15 +38,19 @@ class MeteorConfig:
 
     # Monitoring settings
     poll_interval_seconds: float = 1800  # 30 minutes
+    hourly_scan_enabled: bool = True
+    hourly_scan_interval_seconds: float = 3600  # 1 hour
     min_magnitude: float = -4  # Only alert on bright fireballs
     visibility_check: bool = True
 
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    neo_enabled: bool = True
 
     # State persistence
     state_file: Optional[str] = None
+    journal_dir: Optional[str] = None
 
 
 @dataclass
@@ -85,6 +92,7 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._neo = NEOClient() if self.config.neo_enabled else None
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -94,11 +102,20 @@ class MeteorTrackingService:
             default_location=self.config.default_location_name
         )
         self._shower_calendar = ShowerCalendar()
+        self._journal = EventJournal(journal_dir=self.config.journal_dir)
+        self._hourly_reporter = HourlyReportGenerator(
+            observer_lat=self.config.default_latitude,
+            observer_lon=self.config.default_longitude,
+            location_name=self.config.default_location_name,
+            journal=self._journal,
+        )
 
         # Monitoring state
         self._running = False
         self._monitor_task: Optional[asyncio.Task] = None
+        self._hourly_scan_task: Optional[asyncio.Task] = None
         self._known_fireballs: set = set()
+        self._last_hourly_scan: Optional[HourlyScanResult] = None
 
         logger.info("Meteor tracking service initialized")
 
@@ -109,24 +126,33 @@ class MeteorTrackingService:
 
         self._running = True
         self._monitor_task = asyncio.create_task(self._monitor_loop())
+
+        if self.config.hourly_scan_enabled:
+            self._hourly_scan_task = asyncio.create_task(self._hourly_scan_loop())
+            logger.info("Hourly scan loop started")
+
         logger.info("Meteor tracking service started")
 
     async def stop(self):
         """Stop the meteor monitoring service."""
         self._running = False
-        if self._monitor_task:
-            self._monitor_task.cancel()
-            try:
-                await self._monitor_task
-            except asyncio.CancelledError:
-                pass
-            self._monitor_task = None
+        for task in [self._monitor_task, self._hourly_scan_task]:
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        self._monitor_task = None
+        self._hourly_scan_task = None
 
         # Close clients
         if self._cneos:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._neo:
+            await self._neo.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -210,13 +236,15 @@ class MeteorTrackingService:
     async def _create_alert(self, window: WatchWindow, fireball: Fireball) -> MeteorAlert:
         """Create a full meteor alert with prayer."""
         # Calculate trajectory if we have enough data
+        # When only a single point is known, estimate trajectory using
+        # the single-point estimator rather than passing identical coords
+        # (which produces zero-length vectors and meaningless directions)
         trajectory = None
         if fireball.velocity_km_s:
-            trajectory = calculate_trajectory(
-                start_lat=fireball.latitude,
-                start_lon=fireball.longitude,
-                end_lat=fireball.latitude,
-                end_lon=fireball.longitude,
+            from .trajectory import estimate_trajectory_from_single_point
+            trajectory = estimate_trajectory_from_single_point(
+                lat=fireball.latitude,
+                lon=fireball.longitude,
                 velocity_km_s=fireball.velocity_km_s
             )
 
@@ -254,6 +282,29 @@ class MeteorTrackingService:
             prayer=prayer,
             sky_conditions=sky_conditions
         )
+
+    async def _hourly_scan_loop(self):
+        """Hourly scan loop — runs independent of watch windows."""
+        while self._running:
+            try:
+                scan = await self._hourly_reporter.generate_hourly_scan(
+                    cneos_client=self._cneos,
+                    neo_client=self._neo,
+                    include_neo=self.config.neo_enabled,
+                )
+                self._last_hourly_scan = scan
+
+                if scan.total_events > 0:
+                    logger.info(
+                        f"Hourly scan found {scan.total_events} events"
+                    )
+
+                await asyncio.sleep(self.config.hourly_scan_interval_seconds)
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"Hourly scan error: {e}")
+                await asyncio.sleep(300)  # Back off on error
 
     # =========================================================================
     # PUBLIC API (for voice tools)
@@ -375,3 +426,64 @@ class MeteorTrackingService:
     def cleanup_expired(self):
         """Remove expired watch windows."""
         self._watch_manager.cleanup_expired()
+
+    async def get_hourly_report(self) -> str:
+        """
+        Get the latest hourly scan report in Lexicon format.
+
+        Returns:
+            Lexicon-formatted scan report
+        """
+        if self._last_hourly_scan:
+            return self._last_hourly_scan.to_lexicon()
+
+        # Try loading from journal
+        latest = self._journal.get_latest_scan()
+        if latest:
+            return latest.get("lexicon_report", "ne-scan-yet.")
+
+        return "ne-scan-yet. nightwatch hourly scan has not run."
+
+    async def get_neo_approaches(self) -> str:
+        """
+        Get current near-Earth object close approaches.
+
+        Returns:
+            Formatted NEO approach report
+        """
+        if not self._neo:
+            return "NEO tracking is disabled."
+
+        try:
+            approaches = await self._neo.fetch_today()
+
+            if not approaches:
+                return "No close approaches detected for today."
+
+            lines = ["neo-approaches-today:"]
+            for neo in approaches:
+                lines.append(f"  {neo.summary_str}")
+                if neo.threat_level != "ROUTINE":
+                    lines.append(f"    threat: {neo.threat_level}")
+            lines.append("")
+            lines.append(f"total: {len(approaches)} objects passing")
+            return "\n".join(lines)
+
+        except Exception as e:
+            logger.error(f"NEO approach query failed: {e}")
+            return f"NEO query failed: {e}"
+
+    async def run_hourly_scan(self) -> str:
+        """
+        Manually trigger an hourly scan.
+
+        Returns:
+            Lexicon-formatted scan report
+        """
+        scan = await self._hourly_reporter.generate_hourly_scan(
+            cneos_client=self._cneos,
+            neo_client=self._neo,
+            include_neo=self.config.neo_enabled,
+        )
+        self._last_hourly_scan = scan
+        return scan.to_lexicon()
