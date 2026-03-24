@@ -31,6 +31,8 @@ class EventType(Enum):
     WATCH_CREATED = "watch_created"  # New watch window
     WATCH_EXPIRED = "watch_expired"  # Watch window expired
     DEBRIS_SEARCH = "debris_search"  # Hopi circles search initiated
+    GEOMAG_STORM = "geomag_storm"    # Geomagnetic storm event
+    SPACE_WEATHER = "space_weather"  # General space weather alert
 
 
 class ScanResult(Enum):
@@ -51,6 +53,61 @@ class ScanRing(Enum):
     RING_5 = "ring_5"             # Circle 5: 160mi (max scan)
     ORBITAL = "orbital"           # Space-based (NEOs, approaches)
     GLOBAL = "global"             # Worldwide fireball reports
+
+
+class GeomagnStormLevel(Enum):
+    """NOAA G-scale geomagnetic storm levels.
+
+    Scale defined by NOAA Space Weather Prediction Center.
+    Kp index thresholds for each level.
+    """
+    QUIET = "quiet"      # Kp 0-3, no storm
+    G1_MINOR = "G1"      # Kp 5, minor
+    G2_MODERATE = "G2"   # Kp 6, moderate
+    G3_STRONG = "G3"     # Kp 7, strong
+    G4_SEVERE = "G4"     # Kp 8, severe
+    G5_EXTREME = "G5"    # Kp 9, extreme
+
+    @property
+    def kp_min(self) -> int:
+        """Minimum Kp index for this storm level."""
+        kp_map = {
+            "quiet": 0, "G1": 5, "G2": 6, "G3": 7, "G4": 8, "G5": 9,
+        }
+        return kp_map.get(self.value, 0)
+
+    @property
+    def aurora_latitude_approx(self) -> float:
+        """Approximate lowest latitude where aurora may be visible (degrees N/S).
+
+        Based on NOAA Geomagnetic Storm Scale.
+        """
+        lat_map = {
+            "quiet": 67.0,
+            "G1": 60.0,   # Northern states, Scandinavia
+            "G2": 55.0,   # Pacific NW, UK, N Germany
+            "G3": 50.0,   # Oregon, S England, N France
+            "G4": 45.0,   # California, Mediterranean
+            "G5": 40.0,   # Can reach below 40N in extreme events
+        }
+        return lat_map.get(self.value, 67.0)
+
+    def observable_from(self, observer_lat: float) -> bool:
+        """Check if aurora would be potentially observable from given latitude."""
+        return abs(observer_lat) >= self.aurora_latitude_approx
+
+    @property
+    def observing_impact(self) -> str:
+        """Impact on astronomical observing conditions."""
+        impacts = {
+            "quiet": "none",
+            "G1": "minimal - possible faint horizon glow at high latitudes",
+            "G2": "minor - aurora may compete with faint targets above 55N",
+            "G3": "moderate - bright aurora possible above 50N, possible horizon glow at 40N",
+            "G4": "significant - aurora visible at mid-latitudes, sky brightness affected",
+            "G5": "severe - bright aurora at low latitudes, significant sky glow everywhere",
+        }
+        return impacts.get(self.value, "unknown")
 
 
 @dataclass
@@ -121,6 +178,45 @@ class EventLogEntry:
             coordinates=coords,
             hopi_circle=hopi_circle,
             source='cneos' if not fireball_id.startswith('AMS') else 'ams',
+        )
+
+    @classmethod
+    def from_geomag_storm(
+        cls,
+        level: 'GeomagnStormLevel',
+        kp_index: int,
+        trigger: str = "",
+        observer_lat: float = 38.9,
+        observer_lon: float = -117.4,
+        aurora_reported: bool = False,
+    ) -> 'EventLogEntry':
+        """Create a geomagnetic storm event log entry.
+
+        Args:
+            level: NOAA G-scale storm level
+            kp_index: Planetary K-index value (0-9)
+            trigger: What caused the storm (CME, CH HSS, etc.)
+            observer_lat: Observer latitude for aurora assessment
+            observer_lon: Observer longitude
+            aurora_reported: Whether aurora has been reported at/near site
+        """
+        aurora_possible = level.observable_from(observer_lat)
+        return cls(
+            timestamp=datetime.utcnow().isoformat() + 'Z',
+            event_type=EventType.GEOMAG_STORM.value,
+            scan_result=ScanResult.EVENT.value,
+            summary=f"Geomagnetic storm {level.value} (Kp={kp_index})",
+            details={
+                'storm_level': level.value,
+                'kp_index': kp_index,
+                'trigger': trigger,
+                'aurora_possible_at_site': aurora_possible,
+                'aurora_min_latitude': level.aurora_latitude_approx,
+                'aurora_reported': aurora_reported,
+                'observing_impact': level.observing_impact,
+            },
+            coordinates={'lat': observer_lat, 'lon': observer_lon},
+            source='noaa-swpc',
         )
 
     @classmethod
@@ -244,6 +340,20 @@ class EventLog:
         entries = self.read_today()
         return [e for e in entries if e.event_type == EventType.NEO_APPROACH.value]
 
+    def get_space_weather_today(self) -> List[EventLogEntry]:
+        """Get all space weather events logged today (geomagnetic storms, alerts)."""
+        entries = self.read_today()
+        weather_types = {EventType.GEOMAG_STORM.value, EventType.SPACE_WEATHER.value}
+        return [e for e in entries if e.event_type in weather_types]
+
+    def get_latest_storm_level(self) -> Optional[str]:
+        """Get the most recent geomagnetic storm level logged today."""
+        storms = self.get_space_weather_today()
+        geomag = [s for s in storms if s.event_type == EventType.GEOMAG_STORM.value]
+        if geomag:
+            return geomag[-1].details.get('storm_level', 'quiet')
+        return None
+
     def generate_daily_summary(self, dt: Optional[datetime] = None) -> str:
         """
         Generate a daily summary in Lexicon style.
@@ -260,6 +370,7 @@ class EventLog:
         scans = [e for e in entries if e.event_type == EventType.SCAN.value]
         fireballs = [e for e in entries if e.event_type == EventType.FIREBALL.value]
         neos = [e for e in entries if e.event_type == EventType.NEO_APPROACH.value]
+        storms = [e for e in entries if e.event_type == EventType.GEOMAG_STORM.value]
 
         lines = [
             f"varek-log: {dt.strftime('%Y-%m-%d')}",
@@ -276,7 +387,13 @@ class EventLog:
             for neo in neos:
                 lines.append(f"  approach: {neo.summary}")
 
-        if not fireballs and not neos:
+        if storms:
+            lines.append(f"geomag-events: {len(storms)}")
+            for storm in storms:
+                kp = storm.details.get('kp_index', '?')
+                lines.append(f"  storm: {storm.summary} (Kp={kp})")
+
+        if not fireballs and not neos and not storms:
             lines.append("sky-quiet. ne-events.")
 
         lines.append("")
