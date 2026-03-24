@@ -35,6 +35,7 @@ from .watch_manager import (
 from .lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
+    generate_prayer_of_approach,
     generate_status_prayer,
     LexiconFormatter,
 )
@@ -81,6 +82,7 @@ __all__ = [
     # Lexicon prayers
     'generate_prayer_of_finding',
     'generate_prayer_of_watching',
+    'generate_prayer_of_approach',
     'generate_status_prayer',
     'LexiconFormatter',
     # Lazy loaders

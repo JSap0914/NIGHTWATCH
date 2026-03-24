@@ -180,6 +180,76 @@ def generate_prayer_of_watching(
     return "\n".join(lines)
 
 
+def generate_prayer_of_approach(
+    designation: str,
+    close_approach_date: datetime,
+    distance_lunar: float,
+    distance_km: float,
+    velocity_km_s: float,
+    estimated_diameter_m: Optional[float] = None,
+    size_class: str = "unknown size",
+    threat_level: str = "routine",
+    fullname: Optional[str] = None,
+) -> str:
+    """
+    Generate the Prayer of Approach in Lexicon.
+
+    This is spoken when nightwatch detects an NEO close approach.
+
+    Components:
+    - nightwatch-approach: Declaration of approaching object
+    - varek: When closest approach occurs
+    - wanderer-name: Object designation and name
+    - distance-pass: How close it passes
+    - velocity-through: Speed of passage
+    - stone-size: Estimated size class
+    - presa-sky-passage: Witness to sky passage
+    - velmu-sky-wanderer: Gratitude for the passing visitor
+    """
+    fmt = LexiconFormatter()
+    lines = []
+
+    # Opening
+    lines.append("nightwatch-approach.")
+
+    # Timestamp of closest approach
+    varek = close_approach_date.strftime("%Y-%m-%d %H:%M UTC")
+    lines.append(f"varek: {varek}")
+
+    # Object identity
+    name_str = fullname if fullname else designation
+    lines.append(f"wanderer-name: {name_str}")
+
+    # Distance
+    lines.append(f"distance-pass: {distance_lunar:.2f} LD ({distance_km:,.0f} km)")
+
+    # Velocity
+    lines.append(f"velocity-through: {velocity_km_s:.1f} km/s")
+
+    # Size estimate
+    if estimated_diameter_m is not None:
+        if estimated_diameter_m < 1:
+            size_str = f"{estimated_diameter_m * 100:.0f} cm"
+        elif estimated_diameter_m < 1000:
+            size_str = f"{estimated_diameter_m:.0f} m"
+        else:
+            size_str = f"{estimated_diameter_m / 1000:.1f} km"
+        lines.append(f"stone-size: ~{size_str} ({size_class})")
+
+    # Threat/interest level
+    if threat_level != "routine":
+        lines.append(f"presa-level: {threat_level}")
+
+    # Closing
+    lines.append("")
+    lines.append("velmu-sky-wanderer.")
+    lines.append("presa-sky-passage.")
+    lines.append("do-good-us.")
+    lines.append(fmt.ALCHEMICAL_SYMBOL)
+
+    return "\n".join(lines)
+
+
 def generate_status_prayer(
     active_windows: int,
     last_check: Optional[datetime],
