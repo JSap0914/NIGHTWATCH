@@ -148,14 +148,22 @@ class MeteorTrackingService:
         if not active_windows:
             return
 
-        # Fetch recent fireballs
+        # Fetch recent fireballs from all sources concurrently
         fireballs = []
+        fetch_tasks = []
+
         if self._cneos:
-            cneos_fireballs = await self._cneos.fetch_fireballs(
-                start_date=datetime.utcnow() - timedelta(days=1),
-                end_date=datetime.utcnow()
-            )
-            fireballs.extend(cneos_fireballs)
+            fetch_tasks.append(self._fetch_cneos_fireballs())
+        if self._ams:
+            fetch_tasks.append(self._fetch_ams_fireballs())
+
+        if fetch_tasks:
+            results = await asyncio.gather(*fetch_tasks, return_exceptions=True)
+            for result in results:
+                if isinstance(result, list):
+                    fireballs.extend(result)
+                elif isinstance(result, Exception):
+                    logger.warning(f"Fireball fetch error: {result}")
 
         self._watch_manager.last_check = datetime.now()
         self._watch_manager.save_state()
@@ -164,6 +172,42 @@ class MeteorTrackingService:
         for window in active_windows:
             for fb in fireballs:
                 await self._process_fireball(window, fb)
+
+    async def _fetch_cneos_fireballs(self) -> List[Fireball]:
+        """Fetch fireballs from NASA CNEOS API."""
+        try:
+            return await self._cneos.fetch_fireballs(
+                start_date=datetime.utcnow() - timedelta(days=1),
+                end_date=datetime.utcnow()
+            )
+        except Exception as e:
+            logger.error(f"CNEOS fetch error: {e}")
+            return []
+
+    async def _fetch_ams_fireballs(self) -> List[Fireball]:
+        """Fetch fireballs from AMS and convert to common Fireball format."""
+        try:
+            ams_fireballs = await self._ams.fetch_fireballs(
+                start_date=datetime.utcnow() - timedelta(days=1),
+                end_date=datetime.utcnow()
+            )
+            # Convert AMSFireball to Fireball for unified processing
+            converted = []
+            for ams_fb in ams_fireballs:
+                fireball = Fireball(
+                    date=ams_fb.date,
+                    latitude=ams_fb.latitude,
+                    longitude=ams_fb.longitude,
+                    altitude_km=None,
+                    velocity_km_s=None,
+                    total_radiated_energy_j=None,
+                    calculated_total_impact_energy_kt=None,
+                )
+                converted.append(fireball)
+            return converted
+        except Exception as e:
+            logger.error(f"AMS fetch error: {e}")
+            return []
 
     async def _process_fireball(self, window: WatchWindow, fireball: Fireball):
         """Process a single fireball for a watch window."""

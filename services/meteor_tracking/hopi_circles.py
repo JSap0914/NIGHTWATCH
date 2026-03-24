@@ -148,3 +148,92 @@ def generate_waypoints_on_circle(
         waypoints.append((lat, lon))
 
     return waypoints
+
+
+@dataclass
+class SpiralWaypoint:
+    """A waypoint on the spiral search path."""
+    lat: float
+    lon: float
+    ring: int           # Which Hopi circle ring (1-based)
+    segment: str        # Compass segment (N, NE, E, etc.)
+    distance_miles: float  # Distance from center
+
+
+def generate_spiral_search_path(
+    pattern: SearchPattern,
+    points_per_circle: int = 8
+) -> List[SpiralWaypoint]:
+    """
+    Generate a continuous spiral path connecting all Hopi circles.
+
+    Starts at the center, spirals outward through each ring, connecting
+    the waypoints on each circle in sequence. This creates an efficient
+    ground traversal path for meteorite search teams.
+
+    The path moves:
+    1. From center to first ring (N waypoint)
+    2. Around ring 1 clockwise
+    3. Outward to ring 2 at the transition point
+    4. Around ring 2 clockwise
+    5. Continue outward through all rings
+
+    Args:
+        pattern: A SearchPattern from generate_hopi_circles
+        points_per_circle: Number of waypoints per ring
+
+    Returns:
+        Ordered list of SpiralWaypoints for ground traversal
+    """
+    if not pattern.circles:
+        return []
+
+    compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+    if points_per_circle != 8:
+        compass = [f"P{i}" for i in range(points_per_circle)]
+
+    path = []
+
+    # Start at center
+    path.append(SpiralWaypoint(
+        lat=pattern.center_lat,
+        lon=pattern.center_lon,
+        ring=0,
+        segment="CENTER",
+        distance_miles=0.0
+    ))
+
+    for circle in pattern.circles:
+        waypoints = generate_waypoints_on_circle(
+            circle.center_lat, circle.center_lon,
+            circle.radius_miles, num_points=points_per_circle
+        )
+
+        for i, (lat, lon) in enumerate(waypoints):
+            seg = compass[i] if i < len(compass) else f"P{i}"
+            dist = haversine_miles(
+                pattern.center_lat, pattern.center_lon, lat, lon
+            )
+            path.append(SpiralWaypoint(
+                lat=lat,
+                lon=lon,
+                ring=circle.priority,
+                segment=seg,
+                distance_miles=dist
+            ))
+
+    return path
+
+
+def spiral_path_total_distance(path: List[SpiralWaypoint]) -> float:
+    """Calculate total ground distance of a spiral search path in miles."""
+    if len(path) < 2:
+        return 0.0
+
+    total = 0.0
+    for i in range(1, len(path)):
+        total += haversine_miles(
+            path[i-1].lat, path[i-1].lon,
+            path[i].lat, path[i].lon
+        )
+    return total

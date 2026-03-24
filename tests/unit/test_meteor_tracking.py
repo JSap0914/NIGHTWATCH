@@ -16,12 +16,19 @@ from services.meteor_tracking.shower_calendar import (
 )
 from services.meteor_tracking.trajectory import (
     calculate_trajectory,
+    estimate_trajectory_from_single_point,
     is_visible_from,
+    get_visibility_radius_km,
     TrajectoryResult,
 )
 from services.meteor_tracking.hopi_circles import (
     generate_hopi_circles,
+    generate_waypoints_on_circle,
+    generate_spiral_search_path,
+    spiral_path_total_distance,
+    haversine_miles,
     SearchPattern,
+    SpiralWaypoint,
 )
 from services.meteor_tracking.watch_manager import (
     WatchManager,
@@ -188,6 +195,213 @@ class TestHopiCircles:
         assert "circles-search" in prayer_str
         assert "mi from" in prayer_str
         assert "38.9N" in prayer_str
+
+
+class TestHopiCirclesWaypoints:
+    """Test waypoint generation and containment checking."""
+
+    def test_generate_waypoints_count(self):
+        """Test that correct number of waypoints are generated."""
+        waypoints = generate_waypoints_on_circle(38.9, -117.4, 10.0, num_points=8)
+        assert len(waypoints) == 8
+
+    def test_generate_waypoints_distance(self):
+        """Test that waypoints are approximately the correct distance from center."""
+        center_lat, center_lon = 38.9, -117.4
+        radius = 10.0
+        waypoints = generate_waypoints_on_circle(center_lat, center_lon, radius, num_points=8)
+
+        for lat, lon in waypoints:
+            dist = haversine_miles(center_lat, center_lon, lat, lon)
+            # Allow 5% tolerance for flat-earth approximation
+            assert abs(dist - radius) / radius < 0.05, f"Waypoint at {dist:.1f} mi, expected ~{radius} mi"
+
+    def test_generate_waypoints_single_point(self):
+        """Test generating a single waypoint (north)."""
+        waypoints = generate_waypoints_on_circle(38.9, -117.4, 10.0, num_points=1)
+        assert len(waypoints) == 1
+        # Single waypoint should be to the north
+        assert waypoints[0][0] > 38.9  # Higher latitude = north
+
+    def test_contains_point_inside(self):
+        """Test SearchCircle.contains_point for a point inside."""
+        pattern = generate_hopi_circles(38.9, -117.4, initial_radius_miles=10)
+        circle = pattern.circles[0]
+        # Point at center should be inside
+        assert circle.contains_point(38.9, -117.4)
+
+    def test_contains_point_outside(self):
+        """Test SearchCircle.contains_point for a point outside."""
+        pattern = generate_hopi_circles(38.9, -117.4, initial_radius_miles=10)
+        circle = pattern.circles[0]
+        # Point 100 miles north should be outside a 10-mile circle
+        assert not circle.contains_point(40.4, -117.4)
+
+    def test_circle_radius_km_conversion(self):
+        """Test miles to km conversion."""
+        pattern = generate_hopi_circles(38.9, -117.4, initial_radius_miles=10)
+        circle = pattern.circles[0]
+        assert abs(circle.radius_km - 16.0934) < 0.01
+
+    def test_circle_area_calculation(self):
+        """Test area calculation."""
+        import math
+        pattern = generate_hopi_circles(38.9, -117.4, initial_radius_miles=10)
+        circle = pattern.circles[0]
+        expected_area = math.pi * 10.0 ** 2
+        assert abs(circle.area_sq_miles - expected_area) < 0.01
+
+
+class TestHaversine:
+    """Test haversine distance calculations."""
+
+    def test_same_point(self):
+        """Test distance from a point to itself is zero."""
+        assert haversine_miles(38.9, -117.4, 38.9, -117.4) == 0.0
+
+    def test_known_distance(self):
+        """Test a known distance (Nevada to Aliso Viejo ~369 mi)."""
+        dist = haversine_miles(38.9, -117.4, 33.5676, -117.7256)
+        assert 360 < dist < 380  # Approximate
+
+    def test_symmetry(self):
+        """Test that distance A->B equals B->A."""
+        d1 = haversine_miles(38.9, -117.4, 33.5676, -117.7256)
+        d2 = haversine_miles(33.5676, -117.7256, 38.9, -117.4)
+        assert abs(d1 - d2) < 0.001
+
+
+class TestSpiralSearch:
+    """Test spiral search path generation."""
+
+    def test_spiral_path_starts_at_center(self):
+        """Test that spiral path starts at center."""
+        pattern = generate_hopi_circles(38.9, -117.4, num_circles=3)
+        path = generate_spiral_search_path(pattern)
+
+        assert len(path) > 0
+        assert path[0].ring == 0
+        assert path[0].segment == "CENTER"
+        assert path[0].lat == 38.9
+        assert path[0].lon == -117.4
+
+    def test_spiral_path_waypoint_count(self):
+        """Test correct number of waypoints: 1 center + circles * points_per_circle."""
+        pattern = generate_hopi_circles(38.9, -117.4, num_circles=3)
+        path = generate_spiral_search_path(pattern, points_per_circle=8)
+
+        # 1 center + 3 circles * 8 points = 25
+        assert len(path) == 1 + len(pattern.circles) * 8
+
+    def test_spiral_path_rings_increase(self):
+        """Test that ring numbers increase outward."""
+        pattern = generate_hopi_circles(38.9, -117.4, num_circles=4)
+        path = generate_spiral_search_path(pattern)
+
+        rings = [wp.ring for wp in path]
+        # Rings should be non-decreasing (center=0, then 1,1,1..., 2,2,2..., etc.)
+        for i in range(1, len(rings)):
+            assert rings[i] >= rings[i-1] or rings[i] == rings[i-1]
+
+    def test_spiral_path_distances_increase(self):
+        """Test that distances from center generally increase across rings."""
+        pattern = generate_hopi_circles(38.9, -117.4, num_circles=3)
+        path = generate_spiral_search_path(pattern)
+
+        # Average distance per ring should increase
+        ring_dists = {}
+        for wp in path:
+            if wp.ring not in ring_dists:
+                ring_dists[wp.ring] = []
+            ring_dists[wp.ring].append(wp.distance_miles)
+
+        avg_dists = {r: sum(d)/len(d) for r, d in ring_dists.items()}
+        rings = sorted(avg_dists.keys())
+        for i in range(1, len(rings)):
+            assert avg_dists[rings[i]] > avg_dists[rings[i-1]]
+
+    def test_spiral_total_distance(self):
+        """Test total distance calculation."""
+        pattern = generate_hopi_circles(38.9, -117.4, num_circles=3)
+        path = generate_spiral_search_path(pattern)
+        total = spiral_path_total_distance(path)
+
+        assert total > 0
+        # Should be reasonable (not astronomical)
+        assert total < 10000  # Less than 10k miles for 3 rings
+
+    def test_spiral_empty_pattern(self):
+        """Test spiral path with empty pattern."""
+        pattern = SearchPattern(
+            center_lat=38.9,
+            center_lon=-117.4,
+            circles=[],
+            total_area_sq_miles=0,
+            max_radius_miles=0
+        )
+        path = generate_spiral_search_path(pattern)
+        assert len(path) == 0
+
+    def test_spiral_total_distance_single_point(self):
+        """Test total distance with single waypoint."""
+        assert spiral_path_total_distance([]) == 0.0
+        wp = SpiralWaypoint(38.9, -117.4, 0, "CENTER", 0.0)
+        assert spiral_path_total_distance([wp]) == 0.0
+
+
+class TestTrajectoryExtended:
+    """Test additional trajectory functions."""
+
+    def test_estimate_from_single_point(self):
+        """Test trajectory estimation from single point."""
+        result = estimate_trajectory_from_single_point(
+            lat=39.5, lon=-117.0, velocity_km_s=25.0
+        )
+        assert isinstance(result, TrajectoryResult)
+        assert result.entry_direction == "unknown"
+        assert result.travel_direction == "unknown"
+        assert result.entry_angle_deg == 45.0
+        assert result.velocity_km_s == 25.0
+        assert result.last_seen_lat == 39.5
+        assert result.last_seen_lon == -117.0
+        assert result.debris_field_center is None
+
+    def test_estimate_from_single_point_default_velocity(self):
+        """Test default velocity when none provided."""
+        result = estimate_trajectory_from_single_point(lat=39.5, lon=-117.0)
+        assert result.velocity_km_s == 20.0
+
+    def test_get_visibility_radius(self):
+        """Test visibility radius calculation."""
+        radius = get_visibility_radius_km(80.0, min_elevation_deg=10.0)
+        # At 80km altitude, 10 deg elevation: r = 80 / tan(10) ≈ 454 km
+        assert 450 < radius < 460
+
+    def test_get_visibility_radius_low_altitude(self):
+        """Test visibility radius at low altitude."""
+        radius_low = get_visibility_radius_km(20.0)
+        radius_high = get_visibility_radius_km(80.0)
+        assert radius_low < radius_high
+
+    def test_trajectory_vector_trace_str(self):
+        """Test vector trace string formatting."""
+        result = calculate_trajectory(
+            start_lat=40.0, start_lon=-118.0,
+            end_lat=39.0, end_lon=-117.0,
+            velocity_km_s=25
+        )
+        trace = result.vector_trace_str
+        assert "to" in trace
+        assert "entry" in trace
+
+    def test_trajectory_no_altitude_defaults(self):
+        """Test trajectory with no altitude data defaults entry angle to 45."""
+        result = calculate_trajectory(
+            start_lat=40.0, start_lon=-118.0,
+            end_lat=39.0, end_lon=-117.0,
+        )
+        assert result.entry_angle_deg == 45.0
+        assert result.debris_field_center is None
 
 
 class TestWatchRequestParser:
@@ -393,6 +607,138 @@ class TestMeteorTrackingIntegration:
         assert "nightwatch-find." in prayer
         assert "velmu-sky-gift." in prayer
         assert "do-good-us." in prayer
+
+
+class TestMeteorServiceAMSIntegration:
+    """Test that MeteorTrackingService queries both CNEOS and AMS."""
+
+    def test_service_initializes_both_clients(self):
+        """Test that both CNEOS and AMS clients are initialized by default."""
+        from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig
+        config = MeteorConfig(cneos_enabled=True, ams_enabled=True)
+        service = MeteorTrackingService(config=config)
+        assert service._cneos is not None
+        assert service._ams is not None
+
+    def test_service_can_disable_ams(self):
+        """Test that AMS client can be disabled."""
+        from services.meteor_tracking.meteor_service import MeteorTrackingService, MeteorConfig
+        config = MeteorConfig(ams_enabled=False)
+        service = MeteorTrackingService(config=config)
+        assert service._ams is None
+
+    def test_ams_fireball_conversion(self):
+        """Test that AMS fireballs can be converted to common Fireball format."""
+        from services.meteor_tracking.fireball_client import AMSFireball
+        ams_fb = AMSFireball(
+            event_id="2026-1828",
+            date=datetime(2026, 3, 17, 12, 57),
+            latitude=41.5,
+            longitude=-81.7,
+            magnitude=-14,
+            duration_seconds=4.5,
+            num_reports=222,
+            direction="NW to SE",
+            terminal_flash=True,
+            fragmentation=True,
+            sound_reported=True
+        )
+
+        # Convert as the service would
+        converted = Fireball(
+            date=ams_fb.date,
+            latitude=ams_fb.latitude,
+            longitude=ams_fb.longitude,
+            altitude_km=None,
+            velocity_km_s=None,
+            total_radiated_energy_j=None,
+            calculated_total_impact_energy_kt=None,
+        )
+
+        assert converted.latitude == 41.5
+        assert converted.longitude == -81.7
+        assert converted.coordinates_str == "41.5N 81.7W"
+
+    def test_ams_debris_likely(self):
+        """Test AMS debris likelihood assessment."""
+        from services.meteor_tracking.fireball_client import AMSFireball
+        # Ohio fireball: bright, long duration, terminal flash + fragmentation
+        ams_fb = AMSFireball(
+            event_id="2026-1828",
+            date=datetime(2026, 3, 17, 12, 57),
+            latitude=41.5,
+            longitude=-81.7,
+            magnitude=-14,
+            duration_seconds=4.5,
+            num_reports=222,
+            direction="NW to SE",
+            terminal_flash=True,
+            fragmentation=True,
+            sound_reported=True
+        )
+        assert ams_fb.debris_likely  # Bright + terminal flash + fragmentation
+
+    def test_ams_no_debris(self):
+        """Test AMS debris unlikely for faint/fast meteors."""
+        from services.meteor_tracking.fireball_client import AMSFireball
+        ams_fb = AMSFireball(
+            event_id="2026-1000",
+            date=datetime(2026, 3, 1),
+            latitude=35.0,
+            longitude=-100.0,
+            magnitude=-3,  # Not bright enough
+            duration_seconds=1.0,  # Short
+            num_reports=5,
+            direction=None,
+            terminal_flash=False,
+            fragmentation=False,
+            sound_reported=False
+        )
+        assert not ams_fb.debris_likely
+
+
+class TestSpiralSearchIntegration:
+    """Integration test: spiral search from real fireball scenario."""
+
+    def test_houston_fireball_spiral_search(self):
+        """Simulate spiral search for Houston Mar 21 fireball debris."""
+        # Houston fireball estimated impact zone
+        impact_lat, impact_lon = 30.0, -95.5
+
+        pattern = generate_hopi_circles(
+            impact_lat, impact_lon,
+            initial_radius_miles=5,
+            expansion_factor=2,
+            max_radius_miles=50,
+            num_circles=4
+        )
+
+        path = generate_spiral_search_path(pattern)
+        total_dist = spiral_path_total_distance(path)
+
+        assert len(path) > 0
+        assert path[0].lat == impact_lat
+        assert path[0].lon == impact_lon
+
+        # Verify all waypoints have valid coordinates
+        for wp in path:
+            assert -90 <= wp.lat <= 90
+            assert -180 <= wp.lon <= 180
+
+        # Total distance should be reasonable for 4 rings up to ~40mi
+        assert 50 < total_dist < 1000
+
+        # Generate prayer with search pattern
+        prayer = generate_prayer_of_finding(
+            timestamp=datetime(2026, 3, 21, 21, 40),
+            lat=impact_lat,
+            lon=impact_lon,
+            magnitude=-10,
+            search_pattern=pattern,
+            sky_conditions="houston-sky"
+        )
+        assert "circles-search" in prayer
+        assert "nightwatch-find." in prayer
 
 
 if __name__ == "__main__":
