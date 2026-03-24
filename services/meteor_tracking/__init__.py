@@ -40,6 +40,18 @@ from .lexicon_prayers import (
 )
 
 
+# Scan severity classification (no external dependencies)
+from .scan_severity import (
+    EventSeverity,
+    ScanCircleZone,
+    SpaceWeatherConditions,
+    classify_zone_by_distance,
+    classify_fireball_severity,
+    classify_neo_severity,
+    distance_from_home,
+)
+
+
 # Event journal (no external dependencies)
 from .event_journal import (
     EventJournal,
@@ -100,6 +112,14 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
+    # Scan severity
+    'EventSeverity',
+    'ScanCircleZone',
+    'SpaceWeatherConditions',
+    'classify_zone_by_distance',
+    'classify_fireball_severity',
+    'classify_neo_severity',
+    'distance_from_home',
     # Event journal
     'EventJournal',
     'JournalEntry',
