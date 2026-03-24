@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
-from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .fireball_client import CNEOSClient, AMSClient, NeoWsClient, Fireball, AMSFireball, NeoCloseApproach
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
@@ -20,6 +20,12 @@ from .lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
     generate_status_prayer,
+)
+from .event_journal import (
+    EventJournal,
+    JournalEvent,
+    EventType,
+    EventSource,
 )
 
 logger = logging.getLogger("NIGHTWATCH.MeteorTracking")
@@ -41,9 +47,14 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+    neo_enabled: bool = True
+    neo_api_key: str = "DEMO_KEY"
 
     # State persistence
     state_file: Optional[str] = None
+
+    # Event journal
+    journal_path: Optional[str] = None
 
 
 @dataclass
@@ -85,6 +96,7 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._neo = NeoWsClient(api_key=self.config.neo_api_key) if self.config.neo_enabled else None
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -94,6 +106,14 @@ class MeteorTrackingService:
             default_location=self.config.default_location_name
         )
         self._shower_calendar = ShowerCalendar()
+
+        # Initialize event journal
+        self._journal = EventJournal(
+            journal_path=self.config.journal_path,
+            origin_lat=self.config.default_latitude,
+            origin_lon=self.config.default_longitude,
+            origin_name=self.config.default_location_name,
+        )
 
         # Monitoring state
         self._running = False
@@ -127,6 +147,8 @@ class MeteorTrackingService:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._neo:
+            await self._neo.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -143,27 +165,86 @@ class MeteorTrackingService:
                 await asyncio.sleep(60)  # Back off on error
 
     async def _check_for_fireballs(self):
-        """Check for new fireballs in active watch windows."""
+        """Check for new fireballs and NEO approaches in active watch windows."""
         active_windows = self._watch_manager.get_active_windows()
-        if not active_windows:
-            return
 
-        # Fetch recent fireballs
+        # Begin journal scan
+        import time
+        scan_start = time.monotonic()
+        self._journal.begin_scan()
+
+        # Fetch recent fireballs from CNEOS
         fireballs = []
         if self._cneos:
-            cneos_fireballs = await self._cneos.fetch_fireballs(
-                start_date=datetime.utcnow() - timedelta(days=1),
-                end_date=datetime.utcnow()
-            )
-            fireballs.extend(cneos_fireballs)
+            try:
+                cneos_fireballs = await self._cneos.fetch_fireballs(
+                    start_date=datetime.utcnow() - timedelta(days=1),
+                    end_date=datetime.utcnow()
+                )
+                fireballs.extend(cneos_fireballs)
+                self._journal.log_source_checked(EventSource.NASA_CNEOS.value, success=True)
+
+                # Log fireballs to journal
+                for fb in cneos_fireballs:
+                    self._journal.log_event(JournalEvent(
+                        event_id=fb.fireball_id,
+                        event_type=EventType.FIREBALL.value,
+                        source=EventSource.NASA_CNEOS.value,
+                        timestamp=fb.date.isoformat(),
+                        latitude=fb.latitude,
+                        longitude=fb.longitude,
+                        altitude_km=fb.altitude_km,
+                        velocity_km_s=fb.velocity_km_s,
+                        energy_kt=fb.calculated_total_impact_energy_kt,
+                        magnitude=fb.magnitude_estimate,
+                    ))
+            except Exception as e:
+                logger.error(f"CNEOS fetch error: {e}")
+                self._journal.log_source_checked(EventSource.NASA_CNEOS.value, success=False)
+
+        # Fetch NEO close approaches
+        if self._neo:
+            try:
+                approaches = await self._neo.fetch_close_approaches(
+                    start_date=datetime.utcnow(),
+                    end_date=datetime.utcnow() + timedelta(days=7),
+                )
+                self._journal.log_source_checked(EventSource.NASA_NEO.value, success=True)
+
+                # Log close approaches to journal
+                for neo in approaches:
+                    self._journal.log_event(JournalEvent(
+                        event_id=neo.close_approach_id,
+                        event_type=EventType.NEO_CLOSE.value,
+                        source=EventSource.NASA_NEO.value,
+                        timestamp=neo.close_approach_date.isoformat(),
+                        object_name=neo.object_name,
+                        velocity_km_s=neo.velocity_km_s,
+                        miss_distance_au=neo.miss_distance_au,
+                        miss_distance_ld=neo.miss_distance_ld,
+                        diameter_m=(neo.estimated_diameter_min_m + neo.estimated_diameter_max_m) / 2,
+                        is_potentially_hazardous=neo.is_potentially_hazardous,
+                        description=f"{neo.object_name} ({neo.diameter_str}) at {neo.miss_distance_ld:.2f} LD",
+                    ))
+            except Exception as e:
+                logger.error(f"NeoWs fetch error: {e}")
+                self._journal.log_source_checked(EventSource.NASA_NEO.value, success=False)
 
         self._watch_manager.last_check = datetime.now()
         self._watch_manager.save_state()
 
-        # Check each fireball against windows
-        for window in active_windows:
-            for fb in fireballs:
-                await self._process_fireball(window, fb)
+        # Check each fireball against active windows
+        if active_windows:
+            for window in active_windows:
+                for fb in fireballs:
+                    await self._process_fireball(window, fb)
+
+        # End journal scan
+        duration = time.monotonic() - scan_start
+        self._journal.end_scan(
+            duration_seconds=duration,
+            notes=[f"Active windows: {len(active_windows)}", f"Fireballs fetched: {len(fireballs)}"],
+        )
 
     async def _process_fireball(self, window: WatchWindow, fireball: Fireball):
         """Process a single fireball for a watch window."""
@@ -308,6 +389,15 @@ class MeteorTrackingService:
             next_shower_name=next_shower.name if next_shower else None,
             next_shower_date=str(next_shower.peak_start) if next_shower else None
         )
+
+    async def get_scan_report(self) -> str:
+        """Get the journal scan report with Hopi circle analysis."""
+        return self._journal.generate_scan_report()
+
+    @property
+    def journal(self) -> EventJournal:
+        """Access the event journal for direct queries."""
+        return self._journal
 
     async def get_shower_info(self, shower_name: Optional[str] = None) -> str:
         """

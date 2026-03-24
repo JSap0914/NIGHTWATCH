@@ -38,6 +38,16 @@ from .lexicon_prayers import (
     generate_status_prayer,
     LexiconFormatter,
 )
+from .event_journal import (
+    EventJournal,
+    JournalEvent,
+    ScanResult,
+    EventType,
+    EventSource,
+    HopiCircleZone,
+    classify_hopi_zone,
+    classify_nearest_home_base,
+)
 
 
 # Lazy imports for aiohttp-dependent modules
@@ -77,6 +87,15 @@ __all__ = [
     'generate_prayer_of_watching',
     'generate_status_prayer',
     'LexiconFormatter',
+    # Event journal
+    'EventJournal',
+    'JournalEvent',
+    'ScanResult',
+    'EventType',
+    'EventSource',
+    'HopiCircleZone',
+    'classify_hopi_zone',
+    'classify_nearest_home_base',
     # Lazy loaders
     'get_fireball_clients',
     'get_meteor_service',
