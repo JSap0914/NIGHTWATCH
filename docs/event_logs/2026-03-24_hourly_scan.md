@@ -41,6 +41,33 @@ Observing conditions: Good for tonight (local dusk ~02:30 UTC).
 
 ---
 
+## Circle 1.5: Nevada Visible — CA/AZ/NV Fireball — March 23, 2026 (~18 hours ago)
+
+**THIS EVENT WAS VISIBLE FROM HOME BASE.**
+
+- **Time:** 03:18 UTC March 23 (8:18 PM PDT March 22)
+- **Start coords:** 37.12N 120.26W (above Chowchilla, Madera County, CA) at altitude 78.6 km
+- **End coords:** 36.53N 119.82W (above Calflax, Fresno County, CA) at altitude 46.4 km
+- **Velocity:** 15.5 km/s (34,700 mph)
+- **Atmospheric path:** 93 km, moving slightly southeast
+- **Color:** Green (magnesium/nickel/copper signature)
+- **AMS reports:** 306 reports — visible from Tijuana to Willits
+- **States reporting:** California, Arizona, **Nevada**
+- **Distance from home base (39.5N 117.0W):** ~350 km to the southwest
+- **Observation angle from Nevada:** South-southwest, low-to-moderate elevation
+- **Shower association:** None — sporadic
+- **Debris potential:** Terminal altitude 46.4 km — too high for surface debris
+- **Source:** [The Watchers, ABC10 Sacramento]
+- **Hopi circles (from terminal point 36.53N 119.82W):**
+  - Circle 1 (10mi, P1): Fresno County core — no debris expected (high terminal alt)
+  - Circle 2 (20mi, P2): San Joaquin Valley
+  - Circle 3 (40mi, P3): Sierra Nevada foothills — if trajectory lower than reported
+  - Note: 46.4 km terminal altitude makes surface recovery unlikely
+
+**NIGHTWATCH note:** Had the observatory been operational with all-sky camera on March 22 at 20:18 PDT, this fireball would have been captured from home base. This validates the site selection — central Nevada sits within observation range of central California fireballs, the most prolific fireball corridor in the western US.
+
+---
+
 ## Circle 2: Regional (200-800 mi, Hopi Circle Expansion)
 
 ### Houston/Texas Fireball — March 22, 2026 (2 days ago)
@@ -70,6 +97,14 @@ Observing conditions: Good for tonight (local dusk ~02:30 UTC).
 ---
 
 ## Circle 4: Continental US
+
+### Louisiana/Southern US Fireball — March 2-3, 2026 (21 days ago)
+- **Time:** 01:19 UTC March 3 (7:19 PM CST March 2)
+- **Start coords:** ~32.0N 91.8W (above Chickasaw, NE Louisiana)
+- **Trajectory:** Disintegrated above Georgia Pacific Wildlife Management Area
+- **Colors:** Yellow, green, white (nickel, copper, magnesium, sodium)
+- **Shower association:** None — sporadic
+- **Visibility from Nevada:** No (~2,400 km southeast)
 
 ### Ohio/Pennsylvania Fireball — March 17, 2026 (7 days ago) — METEORITES RECOVERED
 - **Coords:** Visible over Lake Erie; breakup 30mi above Valley City, near Akron OH (~41.2N, 81.9W)
@@ -235,14 +270,16 @@ implemented from prior sessions. Verified and validated all 125 tests.
 ## Summary
 
 nightwatch-scan-complete.
-fireballs-this-week: 2 (Houston TX Mar 22, Ohio/Cleveland Mar 17)
-fireballs-this-month: 5 (+ Koblenz DE, Friesland NL, Houston TX)
+fireballs-this-week: 3 (CA/AZ/NV Mar 23 **NEVADA-VISIBLE**, Houston TX Mar 21, Ohio/Cleveland Mar 17)
+fireballs-this-month: 6 (+ Louisiana Mar 2, Koblenz DE Mar 8, Friesland NL Mar 18)
 meteorites-recovered: 2 events (Ohio achondrite, Koblenz roof impact)
-neo-close-approaches-this-week: 4 objects (2026 FU closest at ~1.5 LD)
+nevada-visible-events: 1 (CA/AZ/NV green fireball Mar 23, 350 km SW, 306 AMS reports)
+neo-close-approaches-today: 4 objects (2026 FG3 at ~148,000 mi closest)
+neo-close-approaches-this-week: 5+ objects (2026 FU at ~1.5 LD, 2026 FM3 at ~148k mi Mar 25)
 space-weather: settling-post-G3, Kp 2.3-4.0, isolated G1 possible
 satellite-reentry: Van Allen Probe A (Mar 10, uncontrolled, no casualties)
 planetary-defense: 2024 YR4 lunar impact RULED OUT by JWST
-notable: 5-fireball-cluster statistically unusual per AMS, 250-ton Ohio event, Koblenz confirmed impact
+notable: 6-fireball-cluster statistically unusual per AMS, 250-ton Ohio event, Koblenz confirmed impact, Nevada-visible green fireball
 next-major-shower: Lyrids (April 21-22, ZHR 18, Moon 27%)
 
 velmu-sky-gift.
