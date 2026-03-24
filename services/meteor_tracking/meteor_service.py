@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Callable, Any
 
 from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
+from .neo_client import NEOClient, CloseApproach, format_neo_report, generate_neo_prayer
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
@@ -41,6 +42,12 @@ class MeteorConfig:
     # Data source settings
     cneos_enabled: bool = True
     ams_enabled: bool = True
+
+    # NEO close approach monitoring
+    neo_enabled: bool = True
+    neo_poll_interval_seconds: float = 3600  # 1 hour
+    neo_max_distance_au: float = 0.05  # Standard PHA threshold
+    neo_lookahead_days: int = 7
 
     # State persistence
     state_file: Optional[str] = None
@@ -85,6 +92,7 @@ class MeteorTrackingService:
         # Initialize clients
         self._cneos = CNEOSClient() if self.config.cneos_enabled else None
         self._ams = AMSClient() if self.config.ams_enabled else None
+        self._neo = NEOClient() if self.config.neo_enabled else None
 
         # Initialize managers
         self._watch_manager = WatchManager(
@@ -98,7 +106,10 @@ class MeteorTrackingService:
         # Monitoring state
         self._running = False
         self._monitor_task: Optional[asyncio.Task] = None
+        self._neo_monitor_task: Optional[asyncio.Task] = None
         self._known_fireballs: set = set()
+        self._known_approaches: List[CloseApproach] = []
+        self._last_neo_check: Optional[datetime] = None
 
         logger.info("Meteor tracking service initialized")
 
@@ -109,24 +120,30 @@ class MeteorTrackingService:
 
         self._running = True
         self._monitor_task = asyncio.create_task(self._monitor_loop())
+        if self._neo:
+            self._neo_monitor_task = asyncio.create_task(self._neo_monitor_loop())
         logger.info("Meteor tracking service started")
 
     async def stop(self):
         """Stop the meteor monitoring service."""
         self._running = False
-        if self._monitor_task:
-            self._monitor_task.cancel()
-            try:
-                await self._monitor_task
-            except asyncio.CancelledError:
-                pass
-            self._monitor_task = None
+        for task in [self._monitor_task, self._neo_monitor_task]:
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        self._monitor_task = None
+        self._neo_monitor_task = None
 
         # Close clients
         if self._cneos:
             await self._cneos.close()
         if self._ams:
             await self._ams.close()
+        if self._neo:
+            await self._neo.close()
 
         logger.info("Meteor tracking service stopped")
 
@@ -256,6 +273,88 @@ class MeteorTrackingService:
         )
 
     # =========================================================================
+    # NEO Monitoring
+    # =========================================================================
+
+    async def _neo_monitor_loop(self):
+        """Monitor loop for NEO close approaches."""
+        while self._running:
+            try:
+                await self._check_neo_approaches()
+                await asyncio.sleep(self.config.neo_poll_interval_seconds)
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"NEO monitor loop error: {e}")
+                await asyncio.sleep(300)  # Back off on error
+
+    async def _check_neo_approaches(self):
+        """Check for upcoming NEO close approaches."""
+        if not self._neo:
+            return
+
+        try:
+            self._known_approaches = await self._neo.fetch_close_approaches(
+                date_range_days=self.config.neo_lookahead_days,
+                dist_max_au=self.config.neo_max_distance_au,
+            )
+            self._last_neo_check = datetime.now()
+
+            # Log significant approaches
+            for approach in self._known_approaches:
+                if approach.threat_level in ("EXTREME", "HIGH"):
+                    logger.warning(
+                        f"NEO ALERT: {approach.fullname or approach.designation} "
+                        f"@ {approach.distance_ld:.1f} LD on "
+                        f"{approach.approach_date.strftime('%Y-%m-%d')}"
+                    )
+
+                    # Notify callback for high-threat approaches
+                    if self._alert_callback:
+                        prayer = generate_neo_prayer(approach)
+                        alert = MeteorAlert(
+                            timestamp=approach.approach_date,
+                            fireball=Fireball(
+                                date=approach.approach_date,
+                                latitude=None,
+                                longitude=None,
+                                altitude_km=None,
+                                velocity_km_s=approach.velocity_km_s,
+                                total_radiated_energy_j=None,
+                                calculated_total_impact_energy_kt=None,
+                            ),
+                            window=WatchWindow(
+                                id="neo-monitor",
+                                start_time=datetime.now(),
+                                end_time=datetime.now() + timedelta(days=self.config.neo_lookahead_days),
+                                location_name=self.config.default_location_name,
+                                latitude=self.config.default_latitude,
+                                longitude=self.config.default_longitude,
+                                shower_name=None,
+                                intensity=WatchIntensity.ALERT,
+                                created_at=datetime.now(),
+                            ),
+                            trajectory=None,
+                            search_pattern=None,
+                            prayer=prayer,
+                            sky_conditions="neo-approach",
+                        )
+                        try:
+                            if asyncio.iscoroutinefunction(self._alert_callback):
+                                await self._alert_callback(alert)
+                            else:
+                                self._alert_callback(alert)
+                        except Exception as e:
+                            logger.error(f"NEO alert callback error: {e}")
+
+            logger.info(
+                f"NEO check complete: {len(self._known_approaches)} approaches tracked"
+            )
+
+        except Exception as e:
+            logger.error(f"NEO check error: {e}")
+
+    # =========================================================================
     # PUBLIC API (for voice tools)
     # =========================================================================
 
@@ -301,13 +400,27 @@ class MeteorTrackingService:
         active = self._watch_manager.get_active_windows()
         next_shower = get_next_major_shower()
 
-        return generate_status_prayer(
+        status = generate_status_prayer(
             active_windows=len(active),
             last_check=self._watch_manager.last_check,
             known_fireballs=len(self._known_fireballs),
             next_shower_name=next_shower.name if next_shower else None,
             next_shower_date=str(next_shower.peak_start) if next_shower else None
         )
+
+        # Append NEO summary
+        if self._neo and self._known_approaches:
+            hazardous = [a for a in self._known_approaches if a.is_potentially_hazardous]
+            extreme = [a for a in self._known_approaches if a.threat_level == "EXTREME"]
+            status += f"\nneo-tracked: {len(self._known_approaches)}"
+            if extreme:
+                status += f"\nneo-EXTREME: {len(extreme)} sub-lunar passes!"
+            elif hazardous:
+                status += f"\nneo-hazardous: {len(hazardous)}"
+            if self._last_neo_check:
+                status += f"\nneo-last-check: {self._last_neo_check.strftime('%Y-%m-%d %H:%M')}"
+
+        return status
 
     async def get_shower_info(self, shower_name: Optional[str] = None) -> str:
         """
@@ -375,3 +488,52 @@ class MeteorTrackingService:
     def cleanup_expired(self):
         """Remove expired watch windows."""
         self._watch_manager.cleanup_expired()
+
+    async def get_neo_status(self) -> str:
+        """
+        Get current NEO approach status.
+
+        Returns:
+            NEO report in structured format
+        """
+        if not self._neo:
+            return "NEO tracking is disabled."
+
+        if not self._known_approaches:
+            await self._check_neo_approaches()
+
+        return format_neo_report(self._known_approaches)
+
+    async def get_neo_hazardous(self) -> str:
+        """
+        Get potentially hazardous NEO approaches.
+
+        Returns:
+            Report of hazardous approaches only
+        """
+        if not self._neo:
+            return "NEO tracking is disabled."
+
+        hazardous = await self._neo.fetch_upcoming_hazardous(
+            days_ahead=self.config.neo_lookahead_days
+        )
+        return format_neo_report(hazardous)
+
+    async def get_neo_lunar_passes(self, max_ld: float = 5.0) -> str:
+        """
+        Get objects passing within lunar distances.
+
+        Args:
+            max_ld: Maximum lunar distances to report
+
+        Returns:
+            Report of sub-lunar-distance approaches
+        """
+        if not self._neo:
+            return "NEO tracking is disabled."
+
+        passes = await self._neo.fetch_lunar_distance_passes(
+            days_ahead=self.config.neo_lookahead_days,
+            max_ld=max_ld,
+        )
+        return format_neo_report(passes)

@@ -50,6 +50,7 @@ __all__ = [
     "EncoderConfig",
     "AlertConfig",
     "PowerConfig",
+    "MeteorTrackingConfig",
     "EnclosureConfig",
     "load_config",
     "get_config_paths",
@@ -729,6 +730,89 @@ class PowerConfig(BaseModel):
     )
 
 
+class MeteorTrackingConfig(BaseModel):
+    """Meteor and NEO tracking configuration.
+
+    Configures fireball detection, NEO close approach monitoring,
+    and search pattern generation.
+    """
+
+    # Enable/disable
+    enabled: bool = Field(
+        default=True,
+        description="Enable meteor and NEO tracking",
+    )
+
+    # Default location for visibility checks
+    default_latitude: float = Field(
+        default=38.9,
+        ge=-90.0,
+        le=90.0,
+        description="Default latitude for visibility calculations",
+    )
+    default_longitude: float = Field(
+        default=-117.4,
+        ge=-180.0,
+        le=180.0,
+        description="Default longitude for visibility calculations",
+    )
+    default_location_name: str = Field(
+        default="Nevada",
+        description="Human-readable default location name",
+    )
+
+    # Fireball monitoring
+    cneos_enabled: bool = Field(
+        default=True,
+        description="Enable NASA CNEOS fireball API",
+    )
+    ams_enabled: bool = Field(
+        default=True,
+        description="Enable American Meteor Society API",
+    )
+    fireball_poll_interval: float = Field(
+        default=1800.0,
+        ge=300.0,
+        le=7200.0,
+        description="Fireball check interval in seconds (default: 30 min)",
+    )
+    min_magnitude: float = Field(
+        default=-4.0,
+        le=0.0,
+        description="Minimum brightness to trigger alert (more negative = brighter)",
+    )
+
+    # NEO close approach monitoring
+    neo_enabled: bool = Field(
+        default=True,
+        description="Enable NEO close approach tracking via NASA CNEOS CAD API",
+    )
+    neo_poll_interval: float = Field(
+        default=3600.0,
+        ge=900.0,
+        le=86400.0,
+        description="NEO check interval in seconds (default: 1 hour)",
+    )
+    neo_max_distance_au: float = Field(
+        default=0.05,
+        ge=0.001,
+        le=1.0,
+        description="Maximum close approach distance in AU to track",
+    )
+    neo_lookahead_days: int = Field(
+        default=7,
+        ge=1,
+        le=365,
+        description="Days ahead to check for NEO approaches",
+    )
+
+    # State persistence
+    state_file: Optional[str] = Field(
+        default=None,
+        description="Path to persist watch state between restarts",
+    )
+
+
 class EnclosureConfig(BaseModel):
     """Enclosure/roof configuration (Step 15).
 
@@ -815,6 +899,9 @@ class NightwatchConfig(BaseModel):
     encoder: EncoderConfig = Field(default_factory=EncoderConfig)
     enclosure: EnclosureConfig = Field(default_factory=EnclosureConfig)
     power: PowerConfig = Field(default_factory=PowerConfig)
+
+    # Meteor and NEO tracking
+    meteor_tracking: MeteorTrackingConfig = Field(default_factory=MeteorTrackingConfig)
 
     # Notifications
     alerts: AlertConfig = Field(default_factory=AlertConfig)

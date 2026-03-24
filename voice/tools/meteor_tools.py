@@ -76,6 +76,42 @@ METEOR_TOOLS: List[Tool] = [
         category=ToolCategory.METEOR,
         parameters=[]
     ),
+
+    # -------------------------------------------------------------------------
+    # NEO CLOSE APPROACH TOOLS
+    # -------------------------------------------------------------------------
+    Tool(
+        name="get_neo_status",
+        description="Get current Near-Earth Object close approach status. Shows tracked "
+                    "asteroids and comets approaching Earth within 0.05 AU, including "
+                    "threat levels, sizes, and approach dates.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
+
+    Tool(
+        name="get_neo_hazardous",
+        description="Get potentially hazardous asteroid approaches. These are objects "
+                    "large enough (H <= 22, roughly 140m+) and close enough (within 0.05 AU) "
+                    "to pose a potential threat.",
+        category=ToolCategory.METEOR,
+        parameters=[]
+    ),
+
+    Tool(
+        name="get_neo_lunar_passes",
+        description="Get objects passing closer than a given number of lunar distances. "
+                    "Default is 5 lunar distances (~1.9 million km).",
+        category=ToolCategory.METEOR,
+        parameters=[
+            ToolParameter(
+                name="max_ld",
+                type="number",
+                description="Maximum lunar distances to report (default: 5.0)",
+                required=False
+            )
+        ]
+    ),
 ]
 
 
@@ -130,6 +166,12 @@ class MeteorToolHandler:
             return await self._check_for_fireballs()
         elif tool_name == "get_active_watch_windows":
             return await self._get_active_watch_windows()
+        elif tool_name == "get_neo_status":
+            return await self._get_neo_status()
+        elif tool_name == "get_neo_hazardous":
+            return await self._get_neo_hazardous()
+        elif tool_name == "get_neo_lunar_passes":
+            return await self._get_neo_lunar_passes(arguments)
         else:
             return f"Unknown meteor tool: {tool_name}"
 
@@ -244,3 +286,44 @@ class MeteorToolHandler:
             return response
 
         return f"{len(windows)} active watch windows covering {windows[0].location_name} and other locations."
+
+    async def _get_neo_status(self) -> str:
+        """Handle get_neo_status tool."""
+        report = await self.service.get_neo_status()
+
+        # Parse for voice-friendly summary
+        if "neo-clear" in report:
+            return "No near-Earth objects approaching within the tracking threshold."
+
+        # Count objects and check for threats
+        lines = report.split('\n')
+        for line in lines:
+            if "objects-tracked:" in line:
+                count = line.split(":")[1].strip()
+                return f"{count} near-Earth objects being tracked. Check the full report for details."
+
+        return "NEO tracking check complete."
+
+    async def _get_neo_hazardous(self) -> str:
+        """Handle get_neo_hazardous tool."""
+        report = await self.service.get_neo_hazardous()
+
+        if "neo-clear" in report:
+            return "No potentially hazardous asteroids approaching within 30 days."
+
+        return "Potentially hazardous objects detected. Review the NEO report for details."
+
+    async def _get_neo_lunar_passes(self, arguments: dict) -> str:
+        """Handle get_neo_lunar_passes tool."""
+        max_ld = arguments.get("max_ld", 5.0)
+        try:
+            max_ld = float(max_ld)
+        except (ValueError, TypeError):
+            max_ld = 5.0
+
+        report = await self.service.get_neo_lunar_passes(max_ld=max_ld)
+
+        if "neo-clear" in report:
+            return f"No objects passing within {max_ld:.0f} lunar distances in the next week."
+
+        return f"Objects detected within {max_ld:.0f} lunar distances. Review the report for details."
