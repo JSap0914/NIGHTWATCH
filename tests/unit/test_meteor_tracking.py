@@ -4,6 +4,8 @@ presa-nightwatch. velmu-test.
 """
 
 import pytest
+import tempfile
+import os
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
@@ -33,6 +35,13 @@ from services.meteor_tracking.lexicon_prayers import (
     generate_prayer_of_finding,
     generate_prayer_of_watching,
     LexiconFormatter,
+)
+from services.meteor_tracking.event_journal import (
+    EventJournal,
+    ScanCycleEntry,
+    FireballRecord,
+    HopiCircleScanRecord,
+    JournalEntryType,
 )
 
 
@@ -393,6 +402,253 @@ class TestMeteorTrackingIntegration:
         assert "nightwatch-find." in prayer
         assert "velmu-sky-gift." in prayer
         assert "do-good-us." in prayer
+
+
+class TestEventJournal:
+    """Test event journal persistence and queries."""
+
+    def _make_fireball(self, lat=39.5, lon=-117.0, energy=1e12):
+        """Helper to create a test fireball."""
+        return Fireball(
+            date=datetime(2026, 3, 24, 2, 34, 0),
+            latitude=lat,
+            longitude=lon,
+            altitude_km=80.0,
+            velocity_km_s=20.0,
+            total_radiated_energy_j=energy,
+            calculated_total_impact_energy_kt=0.1
+        )
+
+    def test_record_scan_cycle(self):
+        """Test recording a scan cycle."""
+        journal = EventJournal()
+        entry = journal.record_scan_cycle(
+            location_name="Nevada",
+            latitude=39.5,
+            longitude=-117.0,
+            fireballs_checked=5,
+            duration_seconds=1.2,
+        )
+
+        assert isinstance(entry, ScanCycleEntry)
+        assert entry.entry_type == JournalEntryType.SCAN_CYCLE
+        assert entry.fireballs_checked == 5
+        assert entry.location_name == "Nevada"
+        assert len(journal.get_entries()) == 1
+
+    def test_record_fireball(self):
+        """Test recording a fireball with full data."""
+        journal = EventJournal()
+        fb = self._make_fireball()
+
+        record = journal.record_fireball(fb, source="cneos", location_name="Nevada")
+
+        assert isinstance(record, FireballRecord)
+        assert record.source == "cneos"
+        assert record.latitude == 39.5
+        assert record.coordinates_str == "39.5N 117.0W"
+        assert journal.get_fireball(record.fireball_id) is not None
+
+    def test_known_fireball_ids(self):
+        """Test that known fireball IDs are tracked."""
+        journal = EventJournal()
+
+        fb1 = Fireball(
+            date=datetime(2026, 3, 24, 1, 0, 0),
+            latitude=39.5, longitude=-117.0,
+            altitude_km=80.0, velocity_km_s=20.0,
+            total_radiated_energy_j=1e12,
+            calculated_total_impact_energy_kt=0.1
+        )
+        fb2 = Fireball(
+            date=datetime(2026, 3, 24, 2, 0, 0),
+            latitude=40.0, longitude=-118.0,
+            altitude_km=75.0, velocity_km_s=25.0,
+            total_radiated_energy_j=5e11,
+            calculated_total_impact_energy_kt=0.05
+        )
+
+        journal.record_fireball(fb1, source="cneos")
+        journal.record_fireball(fb2, source="ams")
+
+        ids = journal.get_known_fireball_ids()
+        assert len(ids) == 2
+        assert fb1.fireball_id in ids
+        assert fb2.fireball_id in ids
+
+    def test_record_hopi_scan(self):
+        """Test recording Hopi circle scan results."""
+        journal = EventJournal()
+        pattern = generate_hopi_circles(38.9, -116.8)
+
+        records = journal.record_hopi_scan(
+            pattern,
+            circle_results=[(1, ["fb_001"]), (2, [])],
+            location_name="Nevada",
+        )
+
+        assert len(records) == len(pattern.circles)
+        assert records[0].circle_priority == 1
+        assert records[0].events_found == ["fb_001"]
+        assert records[1].events_found == []
+
+    def test_query_by_type(self):
+        """Test filtering entries by type."""
+        journal = EventJournal()
+
+        journal.record_scan_cycle("Nevada", 39.5, -117.0, fireballs_checked=3)
+        journal.record_fireball(self._make_fireball(), source="cneos", location_name="Nevada")
+        journal.record_scan_cycle("Nevada", 39.5, -117.0, fireballs_checked=5)
+
+        scans = journal.get_entries(entry_type=JournalEntryType.SCAN_CYCLE)
+        assert len(scans) == 2
+
+        detections = journal.get_entries(entry_type=JournalEntryType.FIREBALL_DETECTED)
+        assert len(detections) == 1
+
+    def test_query_by_time_range(self):
+        """Test filtering entries by time range."""
+        journal = EventJournal()
+
+        journal.record_scan_cycle("Nevada", 39.5, -117.0)
+
+        # Query with a future start time should return empty
+        future = datetime.now() + timedelta(hours=1)
+        results = journal.get_entries(start=future)
+        assert len(results) == 0
+
+        # Query with past start time should return entry
+        past = datetime.now() - timedelta(hours=1)
+        results = journal.get_entries(start=past)
+        assert len(results) == 1
+
+    def test_persistence_roundtrip(self):
+        """Test save and reload from JSON file."""
+        with tempfile.NamedTemporaryFile(suffix='.json', delete=False) as f:
+            path = f.name
+
+        try:
+            # Write
+            journal1 = EventJournal(journal_file=path)
+            fb = self._make_fireball()
+            journal1.record_fireball(fb, source="cneos", location_name="Nevada")
+            journal1.record_scan_cycle("Nevada", 39.5, -117.0, fireballs_checked=10)
+
+            # Read back
+            journal2 = EventJournal(journal_file=path)
+            assert len(journal2.get_entries()) == 2
+            assert journal2.get_fireball(fb.fireball_id) is not None
+            assert journal2.get_fireball(fb.fireball_id).source == "cneos"
+        finally:
+            os.unlink(path)
+
+    def test_journal_lexicon_output(self):
+        """Test Lexicon format rendering."""
+        journal = EventJournal()
+        journal.record_scan_cycle(
+            "Nevada", 39.5, -117.0,
+            fireballs_checked=3,
+            fireballs_detected=[
+                FireballRecord.from_fireball(self._make_fireball(), source="cneos")
+            ],
+        )
+
+        output = journal.get_journal_as_lexicon(limit=5)
+
+        assert "nightwatch-journal." in output
+        assert "varek:" in output
+        assert "entry-type: scan-cycle" in output
+        assert "fireballs-checked: 3" in output
+        assert "fireballs-found: 1" in output
+        assert "luminara-flash:" in output
+        assert "velmu-sky-journal." in output
+
+    def test_max_entries_pruning(self):
+        """Test that entries are pruned when exceeding max."""
+        with tempfile.NamedTemporaryFile(suffix='.json', delete=False) as f:
+            path = f.name
+
+        try:
+            journal = EventJournal(journal_file=path, max_entries=5)
+
+            for i in range(10):
+                journal.record_scan_cycle("Nevada", 39.5, -117.0, fireballs_checked=i)
+
+            # Reload and verify pruning
+            journal2 = EventJournal(journal_file=path, max_entries=5)
+            assert len(journal2.get_entries()) == 5
+            # Should have kept the newest (fireballs_checked 5-9)
+            entries = journal2.get_entries()
+            assert entries[0].fireballs_checked == 5
+        finally:
+            os.unlink(path)
+
+    def test_fireball_record_from_fireball(self):
+        """Test FireballRecord.from_fireball factory."""
+        fb = self._make_fireball(lat=40.0, lon=-118.0, energy=5e12)
+        record = FireballRecord.from_fireball(fb, source="ams")
+
+        assert record.fireball_id == fb.fireball_id
+        assert record.latitude == 40.0
+        assert record.longitude == -118.0
+        assert record.source == "ams"
+        assert record.magnitude_estimate == fb.magnitude_estimate
+        assert record.total_radiated_energy_j == 5e12
+
+    def test_get_statistics(self):
+        """Test statistics summary."""
+        journal = EventJournal()
+        journal.record_scan_cycle("Nevada", 39.5, -117.0, fireballs_checked=3)
+        journal.record_fireball(self._make_fireball(), source="cneos", location_name="Nevada")
+
+        stats = journal.get_statistics()
+        assert stats['total_entries'] == 2
+        assert stats['total_fireballs'] == 1
+        assert stats['fireball_sources']['cneos'] == 1
+        assert stats['entry_counts']['scan_cycle'] == 1
+        assert stats['entry_counts']['fireball_detected'] == 1
+
+    def test_fireball_record_serialization(self):
+        """Test FireballRecord to_dict/from_dict roundtrip."""
+        fb = self._make_fireball()
+        record = FireballRecord.from_fireball(fb, source="cneos")
+
+        data = record.to_dict()
+        restored = FireballRecord.from_dict(data)
+
+        assert restored.fireball_id == record.fireball_id
+        assert restored.latitude == record.latitude
+        assert restored.source == record.source
+        assert restored.date == record.date
+
+    def test_get_fireballs_filtered(self):
+        """Test filtered fireball queries."""
+        journal = EventJournal()
+
+        # Bright fireball
+        fb_bright = Fireball(
+            date=datetime(2026, 3, 24, 1, 0),
+            latitude=39.5, longitude=-117.0,
+            altitude_km=80.0, velocity_km_s=20.0,
+            total_radiated_energy_j=1e14,  # Very bright
+            calculated_total_impact_energy_kt=1.0
+        )
+        # Dim fireball
+        fb_dim = Fireball(
+            date=datetime(2026, 3, 24, 2, 0),
+            latitude=40.0, longitude=-118.0,
+            altitude_km=80.0, velocity_km_s=20.0,
+            total_radiated_energy_j=1e9,  # Dim
+            calculated_total_impact_energy_kt=0.001
+        )
+
+        journal.record_fireball(fb_bright, source="cneos", location_name="Nevada")
+        journal.record_fireball(fb_dim, source="cneos", location_name="Nevada")
+
+        # Filter by magnitude (brighter than -10)
+        bright_ones = journal.get_fireballs(min_magnitude=-10.0)
+        # The bright one should have magnitude < -10, dim one > -10
+        assert len(bright_ones) >= 1
 
 
 if __name__ == "__main__":

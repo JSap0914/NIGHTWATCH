@@ -15,6 +15,7 @@ from .fireball_client import CNEOSClient, AMSClient, Fireball, AMSFireball
 from .shower_calendar import ShowerCalendar, MeteorShower, get_next_major_shower
 from .trajectory import calculate_trajectory, is_visible_from, TrajectoryResult
 from .hopi_circles import generate_hopi_circles, SearchPattern
+from .event_journal import EventJournal, FireballRecord, JournalEntryType
 from .watch_manager import WatchManager, WatchWindow, WatchIntensity
 from .lexicon_prayers import (
     generate_prayer_of_finding,
@@ -44,6 +45,7 @@ class MeteorConfig:
 
     # State persistence
     state_file: Optional[str] = None
+    journal_file: Optional[str] = None
 
 
 @dataclass
@@ -95,10 +97,12 @@ class MeteorTrackingService:
         )
         self._shower_calendar = ShowerCalendar()
 
+        # Event journal (persistent memory)
+        self._journal = EventJournal(journal_file=self.config.journal_file)
+
         # Monitoring state
         self._running = False
         self._monitor_task: Optional[asyncio.Task] = None
-        self._known_fireballs: set = set()
 
         logger.info("Meteor tracking service initialized")
 
@@ -144,6 +148,9 @@ class MeteorTrackingService:
 
     async def _check_for_fireballs(self):
         """Check for new fireballs in active watch windows."""
+        import time as _time
+        cycle_start = _time.monotonic()
+
         active_windows = self._watch_manager.get_active_windows()
         if not active_windows:
             return
@@ -161,20 +168,37 @@ class MeteorTrackingService:
         self._watch_manager.save_state()
 
         # Check each fireball against windows
+        detected_records = []
         for window in active_windows:
             for fb in fireballs:
-                await self._process_fireball(window, fb)
+                record = await self._process_fireball(window, fb)
+                if record:
+                    detected_records.append(record)
 
-    async def _process_fireball(self, window: WatchWindow, fireball: Fireball):
-        """Process a single fireball for a watch window."""
+        # Record scan cycle in journal
+        cycle_duration = _time.monotonic() - cycle_start
+        if active_windows:
+            w = active_windows[0]
+            self._journal.record_scan_cycle(
+                location_name=w.location_name,
+                latitude=w.latitude,
+                longitude=w.longitude,
+                fireballs_checked=len(fireballs),
+                fireballs_detected=detected_records,
+                watch_window_id=w.id,
+                duration_seconds=cycle_duration,
+            )
+
+    async def _process_fireball(self, window: WatchWindow, fireball: Fireball) -> Optional[FireballRecord]:
+        """Process a single fireball for a watch window. Returns FireballRecord if new."""
         # Skip if already seen
         fb_id = fireball.fireball_id
-        if fb_id in self._known_fireballs:
-            return
+        if self._journal.get_fireball(fb_id) is not None:
+            return None
 
         # Check coordinates
         if fireball.latitude is None or fireball.longitude is None:
-            return
+            return None
 
         # Check visibility
         if self.config.visibility_check:
@@ -184,14 +208,21 @@ class MeteorTrackingService:
                 event_alt_km=80.0
             )
             if not visible:
-                return
+                return None
 
         # Check magnitude threshold
         if fireball.magnitude_estimate and fireball.magnitude_estimate > self.config.min_magnitude:
-            return
+            return None
 
-        # New fireball found!
-        self._known_fireballs.add(fb_id)
+        # New fireball found! Record in journal
+        record = self._journal.record_fireball(
+            fireball,
+            source="cneos",
+            watch_window_id=window.id,
+            location_name=window.location_name,
+            latitude=window.latitude,
+            longitude=window.longitude,
+        )
         logger.info(f"Fireball detected: {fb_id} at {fireball.coordinates_str}")
 
         # Generate alert
@@ -206,6 +237,8 @@ class MeteorTrackingService:
                     self._alert_callback(alert)
             except Exception as e:
                 logger.error(f"Alert callback error: {e}")
+
+        return record
 
     async def _create_alert(self, window: WatchWindow, fireball: Fireball) -> MeteorAlert:
         """Create a full meteor alert with prayer."""
@@ -229,6 +262,12 @@ class MeteorTrackingService:
                     debris_lat, debris_lon,
                     initial_radius_miles=10,
                     max_radius_miles=50
+                )
+                # Journal the hopi circle search pattern
+                self._journal.record_hopi_scan(
+                    search_pattern,
+                    location_name=window.location_name,
+                    watch_window_id=window.id,
                 )
 
         # Build sky conditions string
@@ -300,14 +339,27 @@ class MeteorTrackingService:
         """
         active = self._watch_manager.get_active_windows()
         next_shower = get_next_major_shower()
+        stats = self._journal.get_statistics()
 
         return generate_status_prayer(
             active_windows=len(active),
             last_check=self._watch_manager.last_check,
-            known_fireballs=len(self._known_fireballs),
+            known_fireballs=stats['total_fireballs'],
             next_shower_name=next_shower.name if next_shower else None,
             next_shower_date=str(next_shower.peak_start) if next_shower else None
         )
+
+    async def get_journal(self, limit: int = 20) -> str:
+        """
+        Get recent journal entries in Lexicon format.
+
+        Args:
+            limit: Maximum number of entries to return
+
+        Returns:
+            Journal entries in Lexicon style
+        """
+        return self._journal.get_journal_as_lexicon(limit)
 
     async def get_shower_info(self, shower_name: Optional[str] = None) -> str:
         """
@@ -366,7 +418,8 @@ class MeteorTrackingService:
 
         await self._check_for_fireballs()
 
-        return f"Check complete. {len(self._known_fireballs)} fireballs tracked."
+        stats = self._journal.get_statistics()
+        return f"Check complete. {stats['total_fireballs']} fireballs tracked across {stats['total_entries']} journal entries."
 
     def get_active_windows(self) -> List[WatchWindow]:
         """Get currently active watch windows."""
