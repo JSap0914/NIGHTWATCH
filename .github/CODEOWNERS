@@ -1,0 +1,86 @@
+# =============================================================================
+# NIGHTWATCH — Code Ownership
+# =============================================================================
+# This file routes review requests to the squad that owns each subsystem.
+#
+# Each line lists:
+#   <path>   @THOClabs/<squad-team>   @THOClabs
+#
+# - @THOClabs/<squad-team> = the owning squad (see docs/governance/TEAM.md).
+#   These org-team handles take effect once the teams are created in the
+#   THOClabs org; until then GitHub ignores the unknown handle.
+# - @THOClabs = the always-valid fallback owner so every path has a real
+#   reviewer today.
+#
+# Ownership rationale and the human "panel of specialists" backing each squad
+# are documented in docs/governance/TEAM.md. Last matching pattern wins.
+# =============================================================================
+
+# ----- Global fallback owner -------------------------------------------------
+*                                   @THOClabs
+
+# ----- Core platform & orchestration (Core Platform Squad) -------------------
+/nightwatch/                        @THOClabs/core-platform        @THOClabs
+/nightwatch/orchestrator.py         @THOClabs/core-platform        @THOClabs
+/nightwatch/config.py               @THOClabs/core-platform        @THOClabs
+/nightwatch/cancellation.py         @THOClabs/core-platform        @THOClabs
+/nightwatch/tool_executor.py        @THOClabs/core-platform        @THOClabs
+/nightwatch/health.py               @THOClabs/core-platform        @THOClabs
+/services/scheduling/               @THOClabs/core-platform        @THOClabs
+/services/catalog/                  @THOClabs/core-platform        @THOClabs
+/services/ephemeris/                @THOClabs/core-platform        @THOClabs
+/services/alerts/                   @THOClabs/core-platform        @THOClabs
+/services/meteor_tracking/          @THOClabs/core-platform        @THOClabs
+
+# ----- Mount & drivetrain (Mount & Drivetrain Squad) -------------------------
+/services/mount_control/            @THOClabs/mount-drivetrain      @THOClabs
+/services/encoder/                  @THOClabs/mount-drivetrain      @THOClabs
+/firmware/                          @THOClabs/mount-drivetrain      @THOClabs
+
+# ----- Imaging, optics, focus, guiding (Imaging & Optics Squad) --------------
+/services/camera/                   @THOClabs/imaging-optics        @THOClabs
+/services/astrometry/               @THOClabs/imaging-optics        @THOClabs
+/services/focus/                    @THOClabs/imaging-optics        @THOClabs
+/services/guiding/                  @THOClabs/imaging-optics        @THOClabs
+
+# ----- Safety & reliability (Safety & Reliability Squad) ---------------------
+# Safety-critical: this squad's review is mandatory for these paths.
+/services/safety_monitor/           @THOClabs/safety-reliability    @THOClabs
+/services/enclosure/                @THOClabs/safety-reliability    @THOClabs
+/services/power/                    @THOClabs/safety-reliability    @THOClabs
+/services/weather/                  @THOClabs/safety-reliability    @THOClabs
+/nightwatch/safety_interlock.py     @THOClabs/safety-reliability    @THOClabs
+/nightwatch/watchdog.py             @THOClabs/safety-reliability    @THOClabs
+/nightwatch/emergency_response.py   @THOClabs/safety-reliability    @THOClabs
+
+# ----- Voice & AI (Voice & AI Squad) -----------------------------------------
+/voice/                             @THOClabs/voice-ai              @THOClabs
+/services/nlp/                      @THOClabs/voice-ai              @THOClabs
+/services/voice/                    @THOClabs/voice-ai              @THOClabs
+/nightwatch/voice_pipeline.py       @THOClabs/voice-ai             @THOClabs
+/nightwatch/llm_client.py           @THOClabs/voice-ai             @THOClabs
+
+# ----- Device integration (Device Integration Squad) -------------------------
+/services/indi/                     @THOClabs/device-integration    @THOClabs
+/services/alpaca/                   @THOClabs/device-integration    @THOClabs
+/services/simulators/               @THOClabs/device-integration    @THOClabs
+
+# ----- DevEx / release engineering (Release Engineering Squad) ---------------
+/.github/                           @THOClabs/release-engineering    @THOClabs
+/docker/                            @THOClabs/release-engineering    @THOClabs
+/deploy/                            @THOClabs/release-engineering    @THOClabs
+/tests/                             @THOClabs/release-engineering    @THOClabs
+/pyproject.toml                     @THOClabs/release-engineering    @THOClabs
+/pytest.ini                         @THOClabs/release-engineering    @THOClabs
+/services/requirements.txt          @THOClabs/release-engineering    @THOClabs
+/voice/requirements.txt             @THOClabs/release-engineering    @THOClabs
+/requirements-dev.txt               @THOClabs/release-engineering    @THOClabs
+/.pre-commit-config.yaml            @THOClabs/release-engineering    @THOClabs
+
+# ----- Documentation & community (Docs & Community Squad) --------------------
+/docs/                              @THOClabs/docs-community         @THOClabs
+/README.md                          @THOClabs/docs-community         @THOClabs
+/CONTRIBUTING.md                    @THOClabs/docs-community         @THOClabs
+/ROADMAP.md                         @THOClabs/docs-community         @THOClabs
+/CHANGELOG.md                       @THOClabs/docs-community         @THOClabs
+/pos/                               @THOClabs/docs-community         @THOClabs
