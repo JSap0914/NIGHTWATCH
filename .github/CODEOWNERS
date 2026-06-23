@@ -1,0 +1,111 @@
+# NIGHTWATCH — Code Ownership
+#
+# This file assigns review ownership for every area of the codebase. GitHub
+# automatically requests a review from the matching owner(s) when a pull
+# request touches files they own. Later matches take precedence over earlier
+# ones, so the most specific rule for a path wins.
+#
+# Ownership is organized around the engineering "team" defined in
+# docs/TEAM.md, which maps each domain to a Panel-of-Specialists lead. The
+# GitHub team slugs below (e.g. @THOClabs/safety-team) must be created under
+# the THOClabs organization and populated with the relevant maintainers.
+# Until those teams exist, GitHub will surface a warning but the file remains
+# a valid, machine-readable statement of ownership intent.
+#
+# See docs/TEAM.md for the full roster, responsibilities, and escalation paths.
+
+# ---------------------------------------------------------------------------
+# Default — anything not matched below falls to the maintainers group.
+# ---------------------------------------------------------------------------
+*                                   @THOClabs/maintainers
+
+# ---------------------------------------------------------------------------
+# Mount control, encoders & firmware  (lead: Howard Dutton)
+# ---------------------------------------------------------------------------
+/services/mount_control/            @THOClabs/mount-firmware-team
+/services/encoder/                  @THOClabs/mount-firmware-team
+/firmware/                          @THOClabs/mount-firmware-team
+
+# ---------------------------------------------------------------------------
+# Imaging, optics & astrometry  (lead: Damian Peach; optics: Yuri Petrunin)
+# ---------------------------------------------------------------------------
+/services/camera/                   @THOClabs/imaging-team
+/services/astrometry/               @THOClabs/imaging-team
+
+# ---------------------------------------------------------------------------
+# Autoguiding & focus  (lead: Craig Stark)
+# ---------------------------------------------------------------------------
+/services/guiding/                  @THOClabs/guiding-focus-team
+/services/focus/                    @THOClabs/guiding-focus-team
+
+# ---------------------------------------------------------------------------
+# Weather, safety, enclosure & power  (lead: Antonio García)
+# SAFETY-CRITICAL: changes require explicit human review per the immovable
+# guardrails in pos/OPUS48_CAPABILITY_REVIEW.md. Do not bundle into large PRs.
+# ---------------------------------------------------------------------------
+/services/weather/                  @THOClabs/safety-team
+/services/safety_monitor/           @THOClabs/safety-team
+/services/enclosure/                @THOClabs/safety-team
+/services/power/                    @THOClabs/safety-team
+/services/alerts/                   @THOClabs/safety-team
+/nightwatch/safety_interlock.py     @THOClabs/safety-team
+/nightwatch/emergency_response.py   @THOClabs/safety-team
+/nightwatch/watchdog.py             @THOClabs/safety-team
+
+# ---------------------------------------------------------------------------
+# Scheduling, catalog, ephemeris & meteor science  (lead: Damian Peach)
+# ---------------------------------------------------------------------------
+/services/scheduling/               @THOClabs/science-scheduling-team
+/services/catalog/                  @THOClabs/science-scheduling-team
+/services/ephemeris/                @THOClabs/science-scheduling-team
+/services/meteor_tracking/          @THOClabs/science-scheduling-team
+
+# ---------------------------------------------------------------------------
+# Voice I/O — STT / TTS / Wyoming  (leads: Alec Radford, Michael Hansen)
+# ---------------------------------------------------------------------------
+/voice/stt/                         @THOClabs/voice-team
+/voice/tts/                         @THOClabs/voice-team
+/voice/wyoming/                     @THOClabs/voice-team
+/services/voice/                    @THOClabs/voice-team
+
+# ---------------------------------------------------------------------------
+# LLM / AI orchestration & NLP  (lead: Michael Clive)
+# ---------------------------------------------------------------------------
+/nightwatch/orchestrator.py         @THOClabs/ai-orchestration-team
+/nightwatch/tool_executor.py        @THOClabs/ai-orchestration-team
+/nightwatch/tool_params.py          @THOClabs/ai-orchestration-team
+/nightwatch/voice_pipeline.py       @THOClabs/ai-orchestration-team
+/nightwatch/llm_client.py           @THOClabs/ai-orchestration-team
+/nightwatch/response_formatter.py   @THOClabs/ai-orchestration-team
+/nightwatch/cancellation.py         @THOClabs/ai-orchestration-team
+/voice/tools/                       @THOClabs/ai-orchestration-team
+/services/nlp/                      @THOClabs/ai-orchestration-team
+/services/ai_services.py            @THOClabs/ai-orchestration-team
+
+# ---------------------------------------------------------------------------
+# Device integration standards — INDI / Alpaca  (lead: Bob Denny)
+# ---------------------------------------------------------------------------
+/services/indi/                     @THOClabs/integration-devops-team
+/services/alpaca/                   @THOClabs/integration-devops-team
+
+# ---------------------------------------------------------------------------
+# DevOps — deployment, containers, CI/CD, simulators  (lead: SRO Team)
+# ---------------------------------------------------------------------------
+/deploy/                            @THOClabs/integration-devops-team
+/docker/                            @THOClabs/integration-devops-team
+/.github/                           @THOClabs/integration-devops-team
+/services/simulators/               @THOClabs/integration-devops-team
+/bin/                               @THOClabs/integration-devops-team
+/pyproject.toml                     @THOClabs/integration-devops-team
+/pytest.ini                         @THOClabs/integration-devops-team
+/.pre-commit-config.yaml            @THOClabs/integration-devops-team
+
+# ---------------------------------------------------------------------------
+# Docs, product & Panel-of-Specialists design  (lead: panel chair)
+# ---------------------------------------------------------------------------
+/docs/                              @THOClabs/docs-product-team
+/pos/                               @THOClabs/docs-product-team
+/README.md                          @THOClabs/docs-product-team
+/ROADMAP.md                         @THOClabs/docs-product-team
+/CHANGELOG.md                       @THOClabs/docs-product-team
+/CONTRIBUTING.md                    @THOClabs/docs-product-team
