@@ -100,7 +100,18 @@ defines escalation paths, and tracks current and future assignments.
 
 These are the standing assignments per role. Each links to a tracked GitHub
 issue (created during the June 2026 holistic review — see
-[`docs/REVIEW_2026-06.md`](REVIEW_2026-06.md)).
+[`docs/REVIEW_2026-06.md`](REVIEW_2026-06.md) and tracking epic **#65**).
+
+| Owner role | Issues |
+|---|---|
+| AI Voice (Michael Clive) | #44, #63 |
+| Release Engineering | #45, #48, #51, #52, #64 |
+| Quality guild (Integration) | #46, #47, #49 |
+| Integration (Bob Denny) | #50, #55, #56 |
+| Imaging (Damian Peach) | #54, #59 |
+| Autoguiding/Focus (Craig Stark) | #57, #58 |
+| Safety/Weather (Antonio García) | #60 |
+| Remote Ops (SRO Team) | #53, #61, #62 |
 
 ### Now (stabilization — must fix to "enable continued use")
 - **AI Voice Lead** — Fix undefined service handles in
