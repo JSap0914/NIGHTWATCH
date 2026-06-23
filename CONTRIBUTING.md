@@ -51,6 +51,27 @@ For code contributions (once we reach that stage):
 - Comment complex logic, but prefer self-documenting code
 - Keep functions focused and modular
 
+## Code Ownership & Review
+
+NIGHTWATCH has a standing maintenance team with clear domain ownership. Before
+opening a PR, check who owns the area you are changing:
+
+- **[docs/TEAM.md](docs/TEAM.md)** — the team, roles, domains, and current/future assignments.
+- **[.github/CODEOWNERS](.github/CODEOWNERS)** — path-to-owner mapping (auto-requests review).
+
+Guidelines:
+
+1. Tag the relevant area owner on your PR (CODEOWNERS does this automatically once handles are configured).
+2. Any change that can move hardware, open the enclosure, or affect a weather/power decision **must** also be reviewed by the Safety lead.
+3. Link your PR to the issue it resolves (`Closes #NN`).
+
+## Triage & Issues
+
+We track work in GitHub issues using the templates in `.github/ISSUE_TEMPLATE/`.
+The current state of the backlog and the latest holistic health assessment live
+in **[docs/reviews/CODEBASE_REVIEW_2026-06-23.md](docs/reviews/CODEBASE_REVIEW_2026-06-23.md)**.
+The matching area owner triages, prioritizes, and schedules issues in their domain.
+
 ## Communication
 
 - Be respectful and constructive

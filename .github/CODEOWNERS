@@ -1,0 +1,122 @@
+# NIGHTWATCH — Code Ownership
+# =============================================================================
+# This file assigns a domain owner to every part of the codebase so that
+# pull requests automatically request review from the responsible specialist.
+#
+# Owners are derived from the Panel of Specialists (POS) — see docs/TEAM.md for
+# the full roster, responsibilities, and current/future assignments.
+#
+# IMPORTANT: The @handles below are ROLE PLACEHOLDERS. GitHub only auto-requests
+# review from handles that are real users/teams with repo access. Replace each
+# placeholder with the real GitHub username (or a @THOClabs/<team> team handle)
+# of the person filling that role to activate automatic review requests. Until
+# then this file still serves as authoritative, human-readable ownership.
+#
+# Syntax: <path glob>   <owner handle(s)>
+# Later matches win, so the most specific rule for a path should appear last.
+# =============================================================================
+
+# ----------------------------------------------------------------------------
+# Default owner — anything not matched below falls to the maintainers team.
+# ----------------------------------------------------------------------------
+*                               @THOClabs/maintainers
+
+# ----------------------------------------------------------------------------
+# Firmware, mount control & encoders — Howard Dutton (OnStepX)
+# ----------------------------------------------------------------------------
+/firmware/                      @nightwatch-firmware-lead
+/services/mount_control/        @nightwatch-firmware-lead
+/services/encoder/              @nightwatch-firmware-lead
+
+# ----------------------------------------------------------------------------
+# Device integration & standards (ASCOM/INDI/Alpaca), orchestration — Bob Denny
+# ----------------------------------------------------------------------------
+/services/alpaca/               @nightwatch-integration-lead
+/services/indi/                 @nightwatch-integration-lead
+/nightwatch/orchestrator.py     @nightwatch-integration-lead
+/nightwatch/tool_executor.py    @nightwatch-integration-lead
+
+# ----------------------------------------------------------------------------
+# Imaging / camera pipeline — Damian Peach
+# ----------------------------------------------------------------------------
+/services/camera/               @nightwatch-imaging-lead
+/services/meteor_tracking/      @nightwatch-imaging-lead
+
+# ----------------------------------------------------------------------------
+# Autoguiding & astrometry / plate solving — Craig Stark
+# ----------------------------------------------------------------------------
+/services/guiding/              @nightwatch-guiding-lead
+/services/astrometry/           @nightwatch-guiding-lead
+/services/focus/                @nightwatch-guiding-lead
+
+# ----------------------------------------------------------------------------
+# Weather, safety interlocks, enclosure & power — Antonio García
+# ----------------------------------------------------------------------------
+/services/weather/              @nightwatch-safety-lead
+/services/safety_monitor/       @nightwatch-safety-lead
+/services/enclosure/            @nightwatch-safety-lead
+/services/power/                @nightwatch-safety-lead
+/nightwatch/safety_interlock.py @nightwatch-safety-lead
+/nightwatch/watchdog.py         @nightwatch-safety-lead
+/nightwatch/emergency_response.py @nightwatch-safety-lead
+
+# ----------------------------------------------------------------------------
+# Ephemeris, catalog & scheduling — celestial mechanics / planning
+# (shared: Bob Denny + Richard Hedrick)
+# ----------------------------------------------------------------------------
+/services/ephemeris/            @nightwatch-integration-lead
+/services/catalog/              @nightwatch-integration-lead
+/services/scheduling/           @nightwatch-integration-lead
+
+# ----------------------------------------------------------------------------
+# AI voice control: pipeline, LLM, NLP — Michael Clive (DGX Spark)
+# ----------------------------------------------------------------------------
+/nightwatch/voice_pipeline.py   @nightwatch-voice-lead
+/nightwatch/llm_client.py       @nightwatch-voice-lead
+/nightwatch/response_formatter.py @nightwatch-voice-lead
+/services/nlp/                  @nightwatch-voice-lead
+/services/ai_services.py        @nightwatch-voice-lead
+/voice/tools/                   @nightwatch-voice-lead
+
+# ----------------------------------------------------------------------------
+# Speech-to-text (Whisper) — Alec Radford
+# ----------------------------------------------------------------------------
+/voice/stt/                     @nightwatch-stt-lead
+
+# ----------------------------------------------------------------------------
+# Text-to-speech (Piper) — Michael Hansen
+# ----------------------------------------------------------------------------
+/voice/tts/                     @nightwatch-tts-lead
+
+# ----------------------------------------------------------------------------
+# Alerts — notification delivery (SRO Team)
+# ----------------------------------------------------------------------------
+/services/alerts/               @nightwatch-ops-lead
+
+# ----------------------------------------------------------------------------
+# Remote ops: deploy, docker, CI/CD, simulators — SRO Team
+# ----------------------------------------------------------------------------
+/deploy/                        @nightwatch-ops-lead
+/docker/                        @nightwatch-ops-lead
+/.github/                       @nightwatch-ops-lead
+/services/simulators/           @nightwatch-ops-lead
+/pyproject.toml                 @nightwatch-ops-lead
+/services/requirements.txt      @nightwatch-ops-lead
+/requirements-dev.txt           @nightwatch-ops-lead
+
+# ----------------------------------------------------------------------------
+# Tests & quality — owned jointly; the area owner reviews changes to their
+# matching tests, but the ops lead owns shared fixtures/harness.
+# ----------------------------------------------------------------------------
+/tests/conftest.py              @nightwatch-ops-lead
+/tests/fixtures/                @nightwatch-ops-lead
+/tests/mocks/                   @nightwatch-ops-lead
+
+# ----------------------------------------------------------------------------
+# Documentation & methodology
+# ----------------------------------------------------------------------------
+/docs/                          @THOClabs/maintainers
+/pos/                           @THOClabs/maintainers
+/README.md                      @THOClabs/maintainers
+/ROADMAP.md                     @THOClabs/maintainers
+/CHANGELOG.md                   @THOClabs/maintainers

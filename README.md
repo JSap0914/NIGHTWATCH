@@ -199,6 +199,8 @@ mypy nightwatch/
 | [**Hardware Setup**](docs/HARDWARE_SETUP.md) | Hardware connection guide |
 | [**Build Specification**](NIGHTWATCH_Build_Package.md) | Complete build spec — optics, mount, electronics |
 | [**Panel of Specialists**](pos/README.md) | Design methodology and expert panel |
+| [**Team & Ownership**](docs/TEAM.md) | Standing maintenance team, domain owners, assignments |
+| [**Codebase Review (2026-06)**](docs/reviews/CODEBASE_REVIEW_2026-06-23.md) | Holistic health assessment & prioritized action plan |
 
 ## Roadmap
 
