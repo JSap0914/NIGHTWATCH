@@ -3,6 +3,12 @@ contact_links:
   - name: Documentation
     url: https://github.com/THOClabs/NIGHTWATCH/tree/main/docs
     about: Check the documentation before opening an issue
+  - name: Team & ownership
+    url: https://github.com/THOClabs/NIGHTWATCH/blob/main/docs/TEAM.md
+    about: Find the owning team/area for the part of the system you're reporting on
+  - name: Issue backlog
+    url: https://github.com/THOClabs/NIGHTWATCH/blob/main/docs/ISSUE_BACKLOG.md
+    about: The curated, prioritized backlog — check it before filing a duplicate
   - name: Discussions
     url: https://github.com/THOClabs/NIGHTWATCH/discussions
     about: Ask questions and share ideas in Discussions
