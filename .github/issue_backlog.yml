@@ -1,0 +1,476 @@
+# NIGHTWATCH — curated issue backlog (canonical source)
+#
+# This file is the machine-readable source of truth for the project backlog.
+# bin/seed_github_issues.py reads it (together with .github/labels.yml) and
+# creates the labels, milestones, and issues idempotently via the `gh` CLI.
+# docs/ISSUE_BACKLOG.md is the human-readable mirror.
+#
+# Each issue is matched idempotently by its exact `title`, so re-running the
+# seeder will not create duplicates. Edit bodies/labels here and re-run to keep
+# GitHub in sync (the seeder updates labels/milestone on existing issues).
+
+milestones:
+  - title: "M1 — Hygiene & Stabilization"
+    description: "Trustworthy green baseline: retire stale defaults, fix non-collecting tests, harden CI, unify naming/version, rebase the roadmap, fix the tool-wiring import bug."
+  - title: "M2 — Safety Gate: Abort & Concurrency"
+    description: "System-wide CancelToken propagation + per-resource locks. Precondition for ANY autonomous actuation. Ships as one safety-coupled release with M3."
+  - title: "M3 — Night Executor & Typed Verbs"
+    description: "run_target()/run_night(ScheduleResult) as a new cohesive module; type the acquisition verbs the executor calls. The headline autonomy unlock."
+  - title: "M4 — Remote Observe/Abort Surface"
+    description: "Read-only remote status + a hard ABORT/PARK/CLOSE control. Required to run unattended autonomy at a remote site."
+  - title: "M5 — Advanced & Future"
+    description: "Process re-baseline, deterministic fireball responder, Alpaca server, advanced/all-sky safety, hardware bring-up."
+
+issues:
+  # ---------------------------------------------------------------- M1 hygiene
+  - title: "Retire stale Anthropic Haiku default in llm_client (AID-013)"
+    labels: ["type:bug", "area:llm-orchestration", "priority:p1-high"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      `nightwatch/llm_client.py:452` and `:726` both default to the retired
+      `claude-3-haiku-20240307`. Cloud models are **builder-convenience only**
+      and must never sit in the runtime inference or safety path.
+
+      **Required**
+      - Make the default **local-first** (the canonical local Llama model id).
+      - If a cloud fallback is kept, migrate it to a current model
+        (e.g. `claude-haiku-4-5`) and gate it behind explicit opt-in.
+
+      **Acceptance criteria**
+      - [ ] No retired model id remains in the codebase
+      - [ ] Default code path uses the local model
+      - [ ] Test asserts the default and the opt-in gate
+
+      _Ref: docs/CODEBASE_REVIEW.md §4.3; pos/OPUS48_CAPABILITY_REVIEW.md._
+
+  - title: "Fix non-collecting / non-portable unit tests (hardcoded paths)"
+    labels: ["type:test", "area:devops", "priority:p1-high"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      Several tests hardcode absolute paths and fail to collect outside one
+      machine layout:
+      - `tests/unit/test_whisper_service.py:63` → `/home/user/NIGHTWATCH/...`
+      - `tests/unit/test_piper_service.py:66` → `/home/user/NIGHTWATCH/...`
+      - `tests/unit/test_safety_monitor.py:16` → `/workspaces/NIGHTWATCH/...`
+
+      Use the `Path(__file__)`-relative pattern already used in
+      `tests/unit/test_telescope_tools.py`.
+
+      **Acceptance criteria**
+      - [ ] All three files collect and pass on a clean checkout
+      - [ ] `pytest --collect-only` reports zero collection errors
+      - [ ] CI runs the full unit suite without path-based skips
+
+  - title: "Harden CI: stop masking test/lint/type failures"
+    labels: ["type:ci-cd", "area:devops", "priority:p1-high"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      `.github/workflows/ci.yml` currently hides regressions:
+      - unit tests run as `pytest ... || echo "Tests completed"` (failures masked)
+      - 80% coverage gate only warns; `pyproject.toml` sets `fail_under = 60`
+      - ruff/mypy run with `|| true` (non-blocking)
+
+      **Required**
+      - Remove `|| echo` / `|| true` so failures fail the job.
+      - Pick one coverage threshold and enforce it consistently in CI and
+        `pyproject.toml`.
+      - Make ruff + mypy blocking on PRs (at least for `nightwatch.*`).
+
+      **Acceptance criteria**
+      - [ ] A failing unit test fails the CI job
+      - [ ] Coverage threshold is identical in CI and `pyproject.toml` and enforced
+      - [ ] Lint/type regressions fail PR checks
+
+  - title: "Unify the LLM model identifier across config/constants/client"
+    labels: ["type:tech-debt", "area:llm-orchestration", "priority:p2-medium"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      The local model id drifts across the codebase: `llama3.2`
+      (`nightwatch/constants.py:225`), `llama-3.2-3b-instruct`
+      (`nightwatch/config.py:450`), `llama-3.2-3b` (`nightwatch/llm_client.py:16`).
+
+      **Acceptance criteria**
+      - [ ] One canonical model id, referenced from a single constant
+      - [ ] config/constants/client/docs/ADR all agree
+      - [ ] Test guards against future drift
+
+  - title: "Reconcile package version (0.1.0 vs 0.1.0-dev)"
+    labels: ["type:tech-debt", "area:devops", "priority:p3-low"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      `nightwatch/__init__.py` reports `0.1.0` while `pyproject.toml` reports
+      `0.1.0-dev`. Pick a single source of truth (preferably derive the package
+      `__version__` from package metadata) and make them agree.
+
+      **Acceptance criteria**
+      - [ ] One version source of truth
+      - [ ] `release.yml` writes/derives the version consistently
+
+  - title: "Rewrite ROADMAP.md to match the live leverage ranking"
+    labels: ["type:docs", "area:docs-product", "priority:p2-medium"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      `ROADMAP.md` is stale and self-contradictory (dates v0.1.0 to "January
+      2024", targets v0.2 imaging at "Q2 2024", disagrees with git history).
+
+      Rebase it onto the milestones in `docs/CODEBASE_REVIEW.md` §6 and the
+      leverage ranking in `pos/OPUS48_CAPABILITY_REVIEW.md`. Drop calendar
+      dates in favor of milestone ordering and dependencies.
+
+      **Acceptance criteria**
+      - [ ] Roadmap reflects M1–M5 and the safety-gate ordering
+      - [ ] No past-dated "targets"; status matches git history
+
+  - title: "Mark hardware tests with @pytest.mark.hardware"
+    labels: ["type:test", "area:devops", "priority:p2-medium"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      Docs reference `pytest -m hardware`, but no test under `tests/hardware/`
+      carries the `@pytest.mark.hardware` marker, so the selector matches
+      nothing.
+
+      **Acceptance criteria**
+      - [ ] All `tests/hardware/` tests carry `@pytest.mark.hardware`
+      - [ ] `pytest -m hardware --collect-only` lists them
+      - [ ] An (optional, manual) CI job documents how they run
+
+  # --------------------------------------------------- M1/M3 LLM tool wiring
+  - title: "Fix broken _get_tools() import — LLM runs without tool schemas"
+    labels: ["type:bug", "area:llm-orchestration", "priority:p0-critical"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      `nightwatch/voice_pipeline.py` `_get_tools()` (~`:2086`) imports
+      `nightwatch.telescope_tools.get_tool_definitions`, a module that does
+      **not exist**. In the default text path the LLM can therefore run with no
+      tool schemas at all.
+
+      **Required**
+      - Point `_get_tools()` at the real registry
+        (`voice.tools.telescope_tools`) and its export format.
+
+      **Acceptance criteria**
+      - [ ] `_get_tools()` returns the real tool schemas
+      - [ ] Test asserts a non-empty, well-formed tool list reaches the LLM
+
+  - title: "Wire the full tool surface to ToolExecutor + param models"
+    labels: ["type:feature", "area:llm-orchestration", "priority:p1-high"]
+    milestone: "M3 — Night Executor & Typed Verbs"
+    body: |
+      ~77 `Tool(...)` schemas exist in `voice/tools/telescope_tools.py` but only
+      ~18 handlers are registered in `nightwatch/tool_executor.py` (`:222`–`:252`),
+      so most advertised voice verbs resolve to "Unknown tool".
+
+      **Required**
+      - Register handlers for the advertised tools (or remove schemas with no
+        intended handler).
+      - Add `TOOL_PARAM_MODELS` entries for the verbs that drive hardware.
+
+      **Acceptance criteria**
+      - [ ] Every advertised tool has a handler or is intentionally removed
+      - [ ] Hardware-driving verbs have Pydantic param validation
+      - [ ] Coverage test enumerates schema↔handler parity
+
+  - title: "Unify emergency-stop command naming (stop_mount vs stop_telescope)"
+    labels: ["type:bug", "area:llm-orchestration", "priority:p1-high"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      The executor registers `stop_mount` (`tool_executor.py:229`) while the
+      tool schema, param model (`tool_params.py:166`), and voice quick-match
+      (`voice_pipeline.py:2157`) use `stop_telescope`. An emergency-stop command
+      can fail to resolve.
+
+      **Acceptance criteria**
+      - [ ] One canonical stop verb across executor, schema, params, quick-match
+      - [ ] Test asserts the stop command routes end-to-end
+
+  - title: "Fix or remove create_default_handlers() dead/ broken path"
+    labels: ["type:bug", "area:llm-orchestration", "priority:p2-medium"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      `voice/tools/telescope_tools.py` `create_default_handlers()`:
+      - omits service params (`camera_client`, `guiding_client`,
+        `astrometry_service`, `focuser_service`, `enclosure_service`,
+        `power_service`, `alert_service`) that handler bodies reference →
+        `NameError` if invoked outside tests (`~:1405`, `~:4089`),
+      - contains a duplicate `stop_guiding` block (`~:3986` vs `~:4975`),
+      - uses an incorrect `'guider_client' in dir()` closure check (`~:3215`).
+
+      **Acceptance criteria**
+      - [ ] Either wired correctly with all services, or removed if superseded
+        by `ToolExecutor`
+      - [ ] No duplicate handler registrations; no `dir()`-based local checks
+
+  - title: "Audit voice quick-match mappings against real tool names"
+    labels: ["type:bug", "area:llm-orchestration", "priority:p2-medium"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      `voice_pipeline.py` quick-match maps `"stop"` → `stop_telescope` and
+      `capture_image` to a tool name that does not exist (real name is
+      `start_capture`).
+
+      **Acceptance criteria**
+      - [ ] Every quick-match target resolves to a registered tool
+      - [ ] Test enumerates quick-match → tool-name validity
+
+  - title: "Type the acquisition verbs the night executor calls"
+    labels: ["type:task", "area:llm-orchestration", "priority:p1-high"]
+    milestone: "M3 — Night Executor & Typed Verbs"
+    body: |
+      Add Pydantic param models for `start_capture`, `auto_focus`,
+      `start_guiding`, `dither`, and `solve`, extending the existing 7-model +
+      `NoParams` + `TOOL_PARAM_MODELS` registry in `nightwatch/tool_params.py`.
+      The executor calls these verbs directly; an unvalidated `exposure-ms` or
+      `dither-pixels` from the model would drive real hardware.
+
+      **Acceptance criteria**
+      - [ ] Param models exist and are registered for all five verbs
+      - [ ] Invalid args (e.g. bool/negative exposure) are rejected with tests
+
+  # ------------------------------------------------------ M2 safety gate
+  - title: "Propagate CancelToken system-wide (mount/enclosure/guiding/focus/weather)"
+    labels: ["type:safety", "area:weather-safety", "priority:p0-critical", "safety-gate"]
+    milestone: "M2 — Safety Gate: Abort & Concurrency"
+    body: |
+      `CancelToken` (`nightwatch/cancellation.py`) is consumed only by
+      `services/camera/asi_camera.py` and `services/safety_monitor/monitor.py`.
+      Mount, enclosure, guiding (PHD2), focus (uses its own flag), and weather do
+      not observe it. A mid-operation safety event (e.g. rain mid-exposure) can
+      close the roof before a long operation aborts.
+
+      > Safety-critical — per-change review by `@THOClabs/safety-team`; do not
+      > bundle into a large multi-area PR.
+
+      **Acceptance criteria**
+      - [ ] Each step boundary the executor uses observes the shared token
+      - [ ] Focus uses the shared token (not its own flag)
+      - [ ] Deterministic test: safety event aborts the in-flight operation
+            before actuation
+
+  - title: "Per-resource asyncio locks; replace global lock + context rejection (ARCH-005)"
+    labels: ["type:safety", "area:llm-orchestration", "priority:p0-critical", "safety-gate"]
+    milestone: "M2 — Safety Gate: Abort & Concurrency"
+    body: |
+      The orchestrator serializes on a single global `asyncio.Lock` (~`:220`) and
+      `set_active_context` (~`:1772`) **rejects** a second context (the ARCH-003
+      raise ~`:1803`) rather than coordinating; `is_slewing` is a bare flag
+      (~`:1540`). A whole-night loop plus a voice barge-in will contend for the
+      mount.
+
+      **Required**
+      - Per-resource `asyncio.Lock`s on mount / camera / focus (at minimum).
+      - A coordination policy instead of a hard reject.
+
+      **Acceptance criteria**
+      - [ ] Independent resources can proceed concurrently; the same resource is
+            serialized
+      - [ ] Tests cover mount-contention (slew vs barge-in)
+
+  - title: "Resolve concurrent-command policy TODO in orchestrator"
+    labels: ["type:safety", "area:llm-orchestration", "priority:p1-high", "safety-gate"]
+    milestone: "M2 — Safety Gate: Abort & Concurrency"
+    body: |
+      `nightwatch/orchestrator.py` (~`:1790`–`:1809`) has
+      `TODO(concurrent-commands)`: overlapping `CommandContext` is silently
+      overwritten, so a safety cancel may miss a long-running operation.
+
+      Decide and implement the policy (queue vs reject vs cancel-older) in
+      coordination with the per-resource lock work above.
+
+      **Acceptance criteria**
+      - [ ] Documented, tested concurrency policy
+      - [ ] Safety cancel always reaches the in-flight long-running op
+
+  # ------------------------------------------------------ M3 night executor
+  - title: "Night executor: run_target() with cancel + safety checkpoint per step"
+    labels: ["type:feature", "area:llm-orchestration", "priority:p1-high", "status:blocked"]
+    milestone: "M3 — Night Executor & Typed Verbs"
+    body: |
+      Build `run_target()` as a NEW cohesive module (do not bloat the 3.4k-line
+      `orchestrator.py`): `slew → auto_focus → solve_and_sync →
+      calibrate_and_guide → start_capture → dither → repeat`, with a
+      `CancelToken` checkpoint **and** a deterministic safety-state check between
+      every step.
+
+      > **Blocked by the M2 safety gate** — must ship in the same release.
+
+      **Acceptance criteria**
+      - [ ] Every step is preceded by a cancel + safety check
+      - [ ] Simulator end-to-end run of a single target
+      - [ ] LLM proposes/orders; the deterministic executor + interlock gate each step
+
+  - title: "Night executor: run_night(ScheduleResult) with replanning"
+    labels: ["type:feature", "area:scheduling", "priority:p1-high", "status:blocked"]
+    milestone: "M3 — Night Executor & Typed Verbs"
+    body: |
+      Implement `run_night(ScheduleResult)` that pulls scored targets from
+      `ObservingScheduler.get_best_target()` and iterates `run_target()`,
+      replanning on target-failure / clouds / a higher-scorer rising.
+
+      > Blocked by `run_target()` and the M2 safety gate.
+
+      **Acceptance criteria**
+      - [ ] Consumes a real `ScheduleResult`
+      - [ ] Replans on failure/weather in a simulator night
+      - [ ] Bounded, deterministic loop with a clean abort
+
+  - title: "Wire scheduler output to actuation (currently narration-only)"
+    labels: ["type:feature", "area:scheduling", "priority:p1-high"]
+    milestone: "M3 — Night Executor & Typed Verbs"
+    body: |
+      `ObservingScheduler.create_schedule` / `get_best_target`
+      (`services/scheduling/scheduler.py`) produce a scored, time-sliced
+      `ScheduleResult`, but it is consumed only by `services/ai_services.py` and
+      `services/nlp/session_narrator.py` (narration). Nothing actuates it.
+
+      Add the feedback edge from execution back to the scheduler (target marked
+      done/failed; replan trigger).
+
+      **Acceptance criteria**
+      - [ ] `ScheduleResult` drives the executor (via `run_night`)
+      - [ ] Execution outcomes feed back into scheduling
+
+  # ------------------------------------------------------ M4 remote surface
+  - title: "Minimal remote status + hard ABORT/PARK/CLOSE surface"
+    labels: ["type:feature", "area:devops", "priority:p1-high"]
+    milestone: "M4 — Remote Observe/Abort Surface"
+    body: |
+      A solo operator cannot trust unattended whole-night autonomy at a remote
+      Nevada site with no off-site observe/abort surface. Provide a read-only
+      status view + a hard ABORT/PARK/CLOSE control that leans on the existing
+      safety stack as the actuator.
+
+      Scope guard: **not** a full web dashboard, **not** an Alpaca server.
+
+      **Acceptance criteria**
+      - [ ] Read-only status reachable remotely
+      - [ ] ABORT/PARK/CLOSE triggers the deterministic safety stack
+      - [ ] Authn on the control surface; no LLM in the abort path
+
+  # ------------------------------------------------------ ops / integration
+  - title: "Fix systemd integration (sd_notify / --shutdown mismatch)"
+    labels: ["type:bug", "area:devops", "priority:p1-high"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      `deploy/systemd/nightwatch.service` uses `Type=notify` and
+      `ExecStop=... --shutdown`, but `nightwatch/main.py` implements neither
+      `sd_notify` nor a `--shutdown` CLI. systemd start/stop can hang or kill
+      uncleanly.
+
+      **Required (pick one)**
+      - Implement `sd_notify` readiness + a `--shutdown` graceful-stop CLI, or
+      - Change the unit to `Type=simple` with SIGTERM-based stop and a clean
+        signal handler.
+
+      **Acceptance criteria**
+      - [ ] `systemctl start/stop` works cleanly (documented test)
+      - [ ] No references to unimplemented CLI flags
+
+  - title: "INDI client: soft-degrade when PyIndi is missing"
+    labels: ["type:bug", "area:indi-alpaca", "priority:p2-medium"]
+    milestone: "M1 — Hygiene & Stabilization"
+    body: |
+      `services/indi/indi_client.py` (~`:543`–`:557`) raises `RuntimeError` in
+      the constructor when PyIndi is unavailable, a hard failure at import/connect
+      time. Degrade gracefully (feature-flag/no-op) so optional INDI support does
+      not break unrelated paths.
+
+      **Acceptance criteria**
+      - [ ] Importing/constructing without PyIndi does not raise
+      - [ ] Clear, actionable message when INDI features are requested but unavailable
+
+  - title: "Make plate-solver binary/index paths configuration-driven"
+    labels: ["type:tech-debt", "area:astrometry", "priority:p2-medium"]
+    milestone: "M2 — Safety Gate: Abort & Concurrency"
+    body: |
+      `services/astrometry/plate_solver.py` (~`:55`–`:57`) hardcodes
+      `/usr/bin/solve-field`, `/opt/astap/astap`, and `/usr/share/astrometry`.
+      Move these to config with sane discovery/defaults.
+
+      **Acceptance criteria**
+      - [ ] Solver/index paths come from config (with discovery fallback)
+      - [ ] Works across distro layouts; covered by a test
+
+  - title: "Implement observation session logging behind get_observation_log"
+    labels: ["type:feature", "area:nlp-ai", "priority:p2-medium"]
+    milestone: "M3 — Night Executor & Typed Verbs"
+    body: |
+      `voice/tools/telescope_tools.py` (~`:2791`–`:2830`) `get_observation_log`
+      is a placeholder that always reports "No observations recorded yet"; no
+      session store is wired.
+
+      **Acceptance criteria**
+      - [ ] Captures/queries real session observations
+      - [ ] Voice command returns actual history
+
+  # ------------------------------------------------------ M5 future
+  - title: "Deterministic fireball responder bridge (meteor → orchestrator)"
+    labels: ["type:feature", "area:meteor", "priority:p2-medium", "status:blocked"]
+    milestone: "M5 — Advanced & Future"
+    body: |
+      `services/meteor_tracking/meteor_service.py` raises a `MeteorAlert` but no
+      callback reaches mount/camera. Add a **strictly deterministic** bridge:
+      fireball above magnitude threshold, inside FOV/altitude gate, within
+      slew-time budget, hard weather/safety precondition → slew + burst-capture.
+      Never "ask the model whether to slew."
+
+      > Blocked: opens a SECOND autonomous mount-driving path — only after M2 +
+      > M3 are field-exercised in simulation.
+
+      **Acceptance criteria**
+      - [ ] Deterministic trigger logic with hard safety preconditions
+      - [ ] Respects per-resource locks (no contention with the night executor)
+
+  - title: "Process re-baseline: update CLAUDE.md context-budget rules"
+    labels: ["type:task", "area:docs-product", "priority:p2-medium"]
+    milestone: "M5 — Advanced & Future"
+    body: |
+      The "Context budget — CRITICAL for Opus 4.7 1M" discipline (read-by-Grep,
+      compact-at-60%, subsystem session tags) is weak-builder scaffolding and the
+      inventory is stale (names "Opus 4.7"; lists `orchestrator.py` at 3059 lines
+      — now ~3446). Re-baseline the process: re-bucket semantically-single
+      changes into coherent PRs, keep atomic granularity + per-change review only
+      for the prohibited safety/firmware set.
+
+      **Acceptance criteria**
+      - [ ] CLAUDE.md reflects the current builder + accurate inventory
+      - [ ] Process docs distinguish normal work from the safety/firmware exception
+
+  - title: "Alpaca server (HWS-006): expose observatory to standard clients"
+    labels: ["type:feature", "area:indi-alpaca", "priority:p3-low"]
+    milestone: "M5 — Advanced & Future"
+    body: |
+      Expose the observatory to standard remote clients via an ASCOM Alpaca
+      server. Useful but explicitly off the critical path — after autonomy +
+      safety + the minimal remote surface (M4) are solid.
+
+      **Acceptance criteria**
+      - [ ] Standard Alpaca clients can discover and operate core devices
+      - [ ] No bypass of the deterministic safety stack
+
+  - title: "Track hardware bring-up program (OTA / mount / pier / site / power)"
+    labels: ["type:hardware", "area:mount", "priority:p2-medium"]
+    milestone: "M5 — Advanced & Future"
+    body: |
+      Everything is simulator-only; no service has touched real ASI/OnStepX/PHD2
+      hardware. The hardware program is the real gate to "operational": OTA/OFAC,
+      harmonic drives (10–12wk lead), mount fab, pier, site, power, remote tunnel.
+
+      Use this as a tracking epic; spin off sub-issues per component. Run only
+      with `--simulate` unless real hardware is explicitly approved in-session.
+
+      **Acceptance criteria**
+      - [ ] Sub-issues exist for each hardware milestone
+      - [ ] A documented, staged sim → hardware bring-up checklist
+
+  - title: "Raise unit-test coverage toward 80% and enforce it"
+    labels: ["type:test", "area:devops", "priority:p2-medium"]
+    milestone: "M2 — Safety Gate: Abort & Concurrency"
+    body: |
+      Roadmap goal: 80%+ unit coverage. Today the gate is inconsistent (CI warns
+      at 80%; `pyproject.toml` enforces 60%). Raise real coverage on the
+      weakly-covered paths (full tool wiring, production `main` startup, Wyoming
+      servers) and enforce a single threshold (see the CI-hardening issue).
+
+      **Acceptance criteria**
+      - [ ] Coverage meets the agreed threshold
+      - [ ] Threshold enforced (build fails below it)
