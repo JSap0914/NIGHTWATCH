@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Ownership model and issue backlog
+    url: https://github.com/THOClabs/NIGHTWATCH/tree/main/docs
+    about: Review docs/OWNERSHIP.md and docs/ISSUE_BACKLOG.md before opening broad maintenance work
   - name: Documentation
     url: https://github.com/THOClabs/NIGHTWATCH/tree/main/docs
     about: Check the documentation before opening an issue

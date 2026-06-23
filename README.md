@@ -199,6 +199,8 @@ mypy nightwatch/
 | [**Hardware Setup**](docs/HARDWARE_SETUP.md) | Hardware connection guide |
 | [**Build Specification**](NIGHTWATCH_Build_Package.md) | Complete build spec — optics, mount, electronics |
 | [**Panel of Specialists**](pos/README.md) | Design methodology and expert panel |
+| [**Ownership Model**](docs/OWNERSHIP.md) | Team ownership, CODEOWNERS mapping, and issue triage rules |
+| [**Issue Backlog**](docs/ISSUE_BACKLOG.md) | Review-derived GitHub issue drafts for current and future work |
 
 ## Roadmap
 
@@ -224,6 +226,7 @@ See [LICENSE](LICENSE) for full details.
 Contributions, feedback, and ideas are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 Whether you're experienced with OnStepX, astrophotography automation, or edge AI — we'd love to hear from you.
+Maintainers should route non-trivial work through GitHub issues using the ownership model and backlog above.
 
 ---
 

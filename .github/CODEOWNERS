@@ -1,0 +1,75 @@
+# NIGHTWATCH ownership map
+#
+# Repository admins should create the GitHub teams named below, or replace these
+# slugs with the actual maintainer accounts before requiring CODEOWNERS reviews.
+# Safety-critical areas intentionally request both domain and safety review.
+
+# Default maintainers for documentation-only or uncategorized changes.
+* @THOClabs/nightwatch-maintainers
+
+# Core application runtime and lifecycle.
+/nightwatch/main.py @THOClabs/nightwatch-platform-runtime
+/nightwatch/orchestrator.py @THOClabs/nightwatch-platform-runtime @THOClabs/nightwatch-safety-reliability
+/nightwatch/config.py @THOClabs/nightwatch-platform-runtime @THOClabs/nightwatch-safety-reliability
+/nightwatch/health.py @THOClabs/nightwatch-platform-runtime
+/nightwatch/logging_config.py @THOClabs/nightwatch-platform-runtime
+/nightwatch/constants.py @THOClabs/nightwatch-platform-runtime
+
+# Safety-critical command gating and fail-safe behavior.
+/nightwatch/safety_interlock.py @THOClabs/nightwatch-safety-reliability
+/nightwatch/emergency_response.py @THOClabs/nightwatch-safety-reliability
+/nightwatch/watchdog.py @THOClabs/nightwatch-safety-reliability
+/services/safety_monitor/ @THOClabs/nightwatch-safety-reliability
+
+# Voice, local AI, and tool execution.
+/nightwatch/voice_pipeline.py @THOClabs/nightwatch-voice-ai
+/nightwatch/llm_client.py @THOClabs/nightwatch-voice-ai
+/nightwatch/tool_executor.py @THOClabs/nightwatch-voice-ai @THOClabs/nightwatch-safety-reliability
+/voice/ @THOClabs/nightwatch-voice-ai
+/services/nlp/ @THOClabs/nightwatch-voice-ai
+/services/voice/ @THOClabs/nightwatch-voice-ai
+
+# Hardware and observatory device integration.
+/services/mount_control/ @THOClabs/nightwatch-hardware-integration @THOClabs/nightwatch-safety-reliability
+/services/weather/ @THOClabs/nightwatch-hardware-integration @THOClabs/nightwatch-safety-reliability
+/services/enclosure/ @THOClabs/nightwatch-hardware-integration @THOClabs/nightwatch-safety-reliability
+/services/power/ @THOClabs/nightwatch-hardware-integration @THOClabs/nightwatch-safety-reliability
+/services/encoder/ @THOClabs/nightwatch-hardware-integration
+/services/camera/ @THOClabs/nightwatch-imaging-astronomy
+/services/focus/ @THOClabs/nightwatch-imaging-astronomy
+/services/guiding/ @THOClabs/nightwatch-imaging-astronomy
+/services/indi/ @THOClabs/nightwatch-hardware-integration
+/services/alpaca/ @THOClabs/nightwatch-hardware-integration
+
+# Astronomy domain services.
+/services/catalog/ @THOClabs/nightwatch-imaging-astronomy
+/services/ephemeris/ @THOClabs/nightwatch-imaging-astronomy
+/services/astrometry/ @THOClabs/nightwatch-imaging-astronomy
+/services/meteor_tracking/ @THOClabs/nightwatch-imaging-astronomy
+/services/scheduling/ @THOClabs/nightwatch-imaging-astronomy
+
+# Simulators, tests, CI, and release automation.
+/tests/ @THOClabs/nightwatch-test-infrastructure
+/docker/ @THOClabs/nightwatch-devops-release @THOClabs/nightwatch-test-infrastructure
+/.github/ @THOClabs/nightwatch-devops-release
+/pyproject.toml @THOClabs/nightwatch-devops-release @THOClabs/nightwatch-platform-runtime
+/uv.lock @THOClabs/nightwatch-devops-release
+/requirements-dev.txt @THOClabs/nightwatch-devops-release
+/services/requirements.txt @THOClabs/nightwatch-devops-release
+/voice/requirements.txt @THOClabs/nightwatch-devops-release @THOClabs/nightwatch-voice-ai
+
+# Deployment, operations, and host installation.
+/deploy/ @THOClabs/nightwatch-devops-release @THOClabs/nightwatch-safety-reliability
+/bin/ @THOClabs/nightwatch-devops-release
+/nightwatch.yaml.example @THOClabs/nightwatch-platform-runtime @THOClabs/nightwatch-devops-release
+
+# Firmware and mechanical configuration.
+/firmware/ @THOClabs/nightwatch-firmware-mount
+
+# Documentation and product planning.
+/README.md @THOClabs/nightwatch-docs-product
+/CHANGELOG.md @THOClabs/nightwatch-devops-release @THOClabs/nightwatch-docs-product
+/ROADMAP.md @THOClabs/nightwatch-docs-product
+/NIGHTWATCH_Build_Package.md @THOClabs/nightwatch-docs-product
+/docs/ @THOClabs/nightwatch-docs-product
+/pos/ @THOClabs/nightwatch-docs-product

@@ -4,6 +4,11 @@ Brief description of what this PR does.
 ## Related Issues
 Fixes #(issue number)
 
+## Ownership
+- Primary owner/team:
+- Supporting owner/team(s):
+- CODEOWNERS review requested: yes/no
+
 ## Type of Change
 - [ ] Bug fix (non-breaking change that fixes an issue)
 - [ ] New feature (non-breaking change that adds functionality)
@@ -24,6 +29,7 @@ If this PR involves telescope/enclosure control or safety systems:
 - [ ] Emergency stop functionality preserved
 - [ ] Graceful shutdown sequence intact
 - [ ] Tool confirmation prompts maintained for destructive actions
+- [ ] Safety issue or risk assessment is linked
 
 ## Testing
 - [ ] Unit tests pass (`pytest tests/unit/`)
