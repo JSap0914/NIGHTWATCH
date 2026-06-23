@@ -1,0 +1,69 @@
+# =============================================================================
+# NIGHTWATCH — Code Owners
+# =============================================================================
+# This file assigns review ownership for every area of the codebase so that
+# features and bugs always have a responsible maintainer ("continued use").
+#
+# GitHub only enforces ownership for accounts/teams that are collaborators on
+# the repository. At present the single enforceable owner is the @THOClabs
+# org account, so it is listed as the required reviewer on every path. The
+# trailing comment on each line records the *domain lead* (Panel of Specialists
+# role) who is accountable for that area. The full roster, responsibilities,
+# and escalation path live in docs/TEAM.md.
+#
+# Format:  <path>   <github-owner>   # Lead: <role / persona>
+# =============================================================================
+
+# ----- Default owner (catch-all) --------------------------------------------
+*                               @THOClabs   # Maintainers — see docs/TEAM.md
+
+# ----- Mount, encoder & firmware --------------------------------------------
+/services/mount_control/        @THOClabs   # Lead: Embedded/Firmware (Howard Dutton)
+/services/encoder/              @THOClabs   # Lead: Embedded/Firmware (Howard Dutton)
+/firmware/                      @THOClabs   # Lead: Embedded/Firmware (Howard Dutton)
+
+# ----- Imaging & cameras ----------------------------------------------------
+/services/camera/               @THOClabs   # Lead: Imaging (Damian Peach)
+
+# ----- Guiding & focus ------------------------------------------------------
+/services/guiding/              @THOClabs   # Lead: Autoguiding/Focus (Craig Stark)
+/services/focus/                @THOClabs   # Lead: Autoguiding/Focus (Craig Stark)
+
+# ----- Integration: standards, plate solving, scheduling, catalog -----------
+/services/alpaca/               @THOClabs   # Lead: Integration (Bob Denny)
+/services/indi/                 @THOClabs   # Lead: Integration (Bob Denny)
+/services/astrometry/           @THOClabs   # Lead: Integration (Bob Denny)
+/services/scheduling/           @THOClabs   # Lead: Integration (Bob Denny)
+/services/catalog/              @THOClabs   # Lead: Integration (Bob Denny)
+/services/ephemeris/            @THOClabs   # Lead: Integration (Bob Denny)
+
+# ----- Safety & environment -------------------------------------------------
+/services/safety_monitor/       @THOClabs   # Lead: Safety/Weather (Antonio García)
+/services/weather/              @THOClabs   # Lead: Safety/Weather (Antonio García)
+
+# ----- Remote operations: power, enclosure, alerts, deploy ------------------
+/services/power/                @THOClabs   # Lead: Remote Ops (SRO Team)
+/services/enclosure/            @THOClabs   # Lead: Remote Ops (SRO Team)
+/services/alerts/               @THOClabs   # Lead: Remote Ops (SRO Team)
+/deploy/                        @THOClabs   # Lead: Remote Ops (SRO Team)
+/docker/                        @THOClabs   # Lead: Remote Ops (SRO Team)
+
+# ----- Voice & AI pipeline --------------------------------------------------
+/voice/                         @THOClabs   # Lead: AI Voice (Michael Clive)
+/voice/stt/                     @THOClabs   # Lead: Speech Recognition (Alec Radford)
+/voice/tts/                     @THOClabs   # Lead: Voice Synthesis (Michael Hansen)
+/services/nlp/                  @THOClabs   # Lead: AI Voice (Michael Clive)
+/services/ai_services.py        @THOClabs   # Lead: AI Voice (Michael Clive)
+
+# ----- Meteor tracking ------------------------------------------------------
+/services/meteor_tracking/      @THOClabs   # Lead: Imaging (Damian Peach)
+
+# ----- Core package, tests & CI ---------------------------------------------
+/nightwatch/                    @THOClabs   # Lead: Integration (Bob Denny)
+/tests/                         @THOClabs   # Lead: QA / Integration (Bob Denny)
+/.github/                       @THOClabs   # Lead: Release Engineering (Maintainers)
+/pyproject.toml                 @THOClabs   # Lead: Release Engineering (Maintainers)
+
+# ----- Documentation --------------------------------------------------------
+/docs/                          @THOClabs   # Lead: Docs (rotating, see docs/TEAM.md)
+/pos/                           @THOClabs   # Lead: Design Methodology (Panel chair)
