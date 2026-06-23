@@ -68,6 +68,19 @@ Recommended settings:
 
 ## Making Changes
 
+### Issue Ownership
+
+Before starting non-trivial work, create or link a GitHub issue. The issue must
+name an owner role, component, priority, safety impact, acceptance criteria, and
+validation plan. See:
+
+- [Team Ownership](operations/TEAM_OWNERSHIP.md)
+- [Issue Triage](operations/ISSUE_TRIAGE.md)
+- [Seed Issue Backlog](operations/ISSUE_BACKLOG.md)
+
+Safety-critical work requires Safety and Controls Lead review before
+implementation and before closure.
+
 ### Code Style
 
 - Follow PEP 8 guidelines
@@ -110,7 +123,7 @@ Recommended settings:
    - Use the PR template
    - Link related issues
    - Add appropriate labels
-   - Request review from maintainers
+   - Request review from the component owner and required CODEOWNERS
 
 5. **Address feedback**:
    - Respond to review comments

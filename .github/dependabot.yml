@@ -1,0 +1,38 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    labels:
+      - "type: maintenance"
+      - "component: security"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: pip
+    directory: /services
+    schedule:
+      interval: weekly
+    labels:
+      - "type: maintenance"
+      - "component: security"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: pip
+    directory: /voice
+    schedule:
+      interval: weekly
+    labels:
+      - "type: maintenance"
+      - "component: security"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    labels:
+      - "type: maintenance"
+      - "component: ops"
+      - "component: security"
+    open-pull-requests-limit: 5

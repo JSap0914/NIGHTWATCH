@@ -33,6 +33,21 @@ If you spot errors in documentation, code issues, or have concerns about the des
 1. Check existing issues to avoid duplicates
 2. Open a new issue with a clear description
 3. Include relevant context (component, section, etc.)
+4. Fill in owner role, priority, safety impact, acceptance criteria, and
+   validation plan from the issue template
+
+## Issue Ownership
+
+GitHub issues are the source of truth for NIGHTWATCH work. Before starting
+non-trivial work, create or link an issue and assign it to the appropriate owner
+role in [docs/operations/TEAM_OWNERSHIP.md](docs/operations/TEAM_OWNERSHIP.md).
+
+Use the triage process in
+[docs/operations/ISSUE_TRIAGE.md](docs/operations/ISSUE_TRIAGE.md) for labels,
+priority, component ownership, and lifecycle status.
+
+Safety-critical issues require Safety and Controls Lead review before
+implementation and before closure.
 
 ## Code Contributions
 
@@ -43,6 +58,7 @@ For code contributions (once we reach that stage):
 3. **Make your changes** with clear commit messages
 4. **Test** your changes where applicable
 5. **Submit a Pull Request** with a description of what and why
+6. **Link the related issue** and request review from the component owner
 
 ### Code Style
 

@@ -2,12 +2,18 @@
 name: Bug Report
 about: Report a bug or unexpected behavior in NIGHTWATCH
 title: '[BUG] '
-labels: bug
+labels: 'type: bug,status: needs-triage'
 assignees: ''
 ---
 
 ## Bug Description
 A clear and concise description of what the bug is.
+
+## Ownership and Triage
+- **Owner role**: [Core Platform / Safety and Controls / Hardware Integration / Imaging Systems / Voice and AI / Operations and Reliability / Test and Validation / Documentation]
+- **Component**: [core / safety / hardware / imaging / voice-ai / ops / qa / docs / security]
+- **Priority**: [P0 / P1 / P2 / P3]
+- **Safety Impact**: [safety-critical / safety-adjacent / none]
 
 ## Steps to Reproduce
 1. Go to '...'
@@ -35,6 +41,13 @@ Paste relevant log output here
 - **Mount**: [e.g., Orion Atlas Pro AZ/EQ-G with OnStepX]
 - **Weather Station**: [e.g., Ecowitt WS90]
 - **Voice Hardware**: [e.g., ReSpeaker USB Mic Array]
+
+## Validation Needed
+- [ ] Unit test
+- [ ] Integration or simulator test
+- [ ] Hardware validation
+- [ ] Documentation update
+- [ ] Safety review
 
 ## Additional Context
 Add any other context about the problem here, such as:

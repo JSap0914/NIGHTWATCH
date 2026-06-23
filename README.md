@@ -197,8 +197,22 @@ mypy nightwatch/
 | [**Configuration**](docs/CONFIGURATION.md) | System configuration reference |
 | [**Voice Commands**](docs/VOICE_COMMANDS.md) | Complete voice command reference |
 | [**Hardware Setup**](docs/HARDWARE_SETUP.md) | Hardware connection guide |
+| [**Operations**](docs/operations/README.md) | Ownership, issue triage, runbook, and seed backlog |
 | [**Build Specification**](NIGHTWATCH_Build_Package.md) | Complete build spec — optics, mount, electronics |
 | [**Panel of Specialists**](pos/README.md) | Design methodology and expert panel |
+
+## Operations and Ownership
+
+Continued development and field operation are tracked through GitHub issues and
+the operations docs:
+
+- [Team ownership model](docs/operations/TEAM_OWNERSHIP.md)
+- [Issue triage process](docs/operations/ISSUE_TRIAGE.md)
+- [Seed issue backlog](docs/operations/ISSUE_BACKLOG.md)
+- [Operations runbook](docs/operations/RUNBOOK.md)
+
+Every non-trivial change should link to a GitHub issue with an owner role,
+component, priority, safety impact, acceptance criteria, and validation plan.
 
 ## Roadmap
 

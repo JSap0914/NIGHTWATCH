@@ -1,0 +1,56 @@
+# NIGHTWATCH CODEOWNERS
+#
+# Repository admins should create the teams below and require CODEOWNERS review
+# on protected branches. See docs/operations/TEAM_OWNERSHIP.md for role details.
+
+* @THOClabs/nightwatch-maintainers
+
+# Runtime core
+/nightwatch/ @THOClabs/nightwatch-core
+/nightwatch/safety_interlock.py @THOClabs/nightwatch-safety
+/nightwatch/emergency_response.py @THOClabs/nightwatch-safety @THOClabs/nightwatch-ops
+/nightwatch/watchdog.py @THOClabs/nightwatch-ops @THOClabs/nightwatch-safety
+/nightwatch/health.py @THOClabs/nightwatch-ops @THOClabs/nightwatch-core
+
+# Safety-critical services
+/services/safety_monitor/ @THOClabs/nightwatch-safety
+/services/weather/ @THOClabs/nightwatch-safety @THOClabs/nightwatch-hardware
+/services/enclosure/ @THOClabs/nightwatch-safety @THOClabs/nightwatch-ops
+/services/power/ @THOClabs/nightwatch-ops @THOClabs/nightwatch-safety
+
+# Hardware and observatory integrations
+/services/mount_control/ @THOClabs/nightwatch-hardware @THOClabs/nightwatch-safety
+/services/encoder/ @THOClabs/nightwatch-hardware
+/services/indi/ @THOClabs/nightwatch-hardware
+/services/alpaca/ @THOClabs/nightwatch-hardware
+/firmware/ @THOClabs/nightwatch-hardware
+
+# Imaging and science workflows
+/services/camera/ @THOClabs/nightwatch-imaging
+/services/focus/ @THOClabs/nightwatch-imaging
+/services/guiding/ @THOClabs/nightwatch-imaging
+/services/astrometry/ @THOClabs/nightwatch-imaging
+/services/catalog/ @THOClabs/nightwatch-product @THOClabs/nightwatch-imaging
+/services/ephemeris/ @THOClabs/nightwatch-product @THOClabs/nightwatch-imaging
+/services/scheduling/ @THOClabs/nightwatch-product @THOClabs/nightwatch-imaging
+
+# Voice and local AI
+/voice/ @THOClabs/nightwatch-voice-ai
+/services/voice/ @THOClabs/nightwatch-voice-ai
+/services/nlp/ @THOClabs/nightwatch-voice-ai
+/services/ai_services.py @THOClabs/nightwatch-voice-ai
+
+# Operations and delivery
+/.github/ @THOClabs/nightwatch-ops @THOClabs/nightwatch-qa
+/deploy/ @THOClabs/nightwatch-ops
+/docker/ @THOClabs/nightwatch-ops
+
+# Tests and validation
+/tests/ @THOClabs/nightwatch-qa
+
+# Documentation and planning
+/docs/ @THOClabs/nightwatch-docs
+/README.md @THOClabs/nightwatch-docs
+/CONTRIBUTING.md @THOClabs/nightwatch-docs
+/ROADMAP.md @THOClabs/nightwatch-product @THOClabs/nightwatch-docs
+/pos/ @THOClabs/nightwatch-product @THOClabs/nightwatch-docs

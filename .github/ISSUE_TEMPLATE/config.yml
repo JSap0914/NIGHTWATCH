@@ -1,5 +1,8 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
+  - name: Operations and triage process
+    url: https://github.com/THOClabs/NIGHTWATCH/tree/main/docs/operations
+    about: Review ownership, priority, and issue triage guidance before opening an issue
   - name: Documentation
     url: https://github.com/THOClabs/NIGHTWATCH/tree/main/docs
     about: Check the documentation before opening an issue
