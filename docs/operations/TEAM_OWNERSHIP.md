@@ -8,6 +8,7 @@ create, and the default decision owner for current and future assignments.
 
 | Role | GitHub team | Primary responsibility | Required review areas |
 | --- | --- | --- | --- |
+| Repository Maintainers | `@THOClabs/nightwatch-maintainers` | Default repository stewardship, fallback review, team membership, branch protection | Catch-all ownership, admin-only repository settings |
 | Observatory Program Lead | `@THOClabs/nightwatch-product` | Roadmap, prioritization, release scope, acceptance criteria | Roadmap changes, user-facing workflow changes |
 | Safety and Controls Lead | `@THOClabs/nightwatch-safety` | Safety interlocks, weather vetoes, emergency response, enclosure behavior | Any motion, enclosure, safety threshold, or fail-safe change |
 | Core Platform Lead | `@THOClabs/nightwatch-core` | Orchestrator, configuration, CLI, command execution, health checks | Runtime startup, service lifecycle, tool execution |
