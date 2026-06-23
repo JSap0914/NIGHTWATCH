@@ -30,9 +30,22 @@ We'd particularly love to hear from you if you have experience with:
 
 If you spot errors in documentation, code issues, or have concerns about the design:
 
-1. Check existing issues to avoid duplicates
-2. Open a new issue with a clear description
+1. Check the [issue backlog](docs/ISSUE_BACKLOG.md) and existing issues to avoid duplicates
+2. Open a new issue using the matching template (bug, feature, task, or safety)
 3. Include relevant context (component, section, etc.)
+4. Add the right `area:*` label so it routes to the owning team
+
+### Ownership & Assignment
+
+Every area of the codebase has an accountable owner. Before contributing:
+
+- See [docs/TEAM.md](docs/TEAM.md) for the team roster and which domain owns each path.
+- [.github/CODEOWNERS](.github/CODEOWNERS) automatically requests review from the owning team.
+- The curated, prioritized work lives in [docs/ISSUE_BACKLOG.md](docs/ISSUE_BACKLOG.md); the
+  canonical machine-readable source is [.github/issue_backlog.yml](.github/issue_backlog.yml),
+  seeded to GitHub via `python bin/seed_github_issues.py`.
+- **Safety-critical changes** (weather/safety/enclosure/interlock/emergency/watchdog) get
+  per-change human review and must not be bundled into large multi-area PRs.
 
 ## Code Contributions
 

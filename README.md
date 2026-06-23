@@ -199,15 +199,24 @@ mypy nightwatch/
 | [**Hardware Setup**](docs/HARDWARE_SETUP.md) | Hardware connection guide |
 | [**Build Specification**](NIGHTWATCH_Build_Package.md) | Complete build spec — optics, mount, electronics |
 | [**Panel of Specialists**](pos/README.md) | Design methodology and expert panel |
+| [**Codebase Review**](docs/CODEBASE_REVIEW.md) | Holistic review: health, findings, prioritized program |
+| [**Team & Ownership**](docs/TEAM.md) | Domain leads, code ownership, and how work is assigned |
+| [**Issue Backlog**](docs/ISSUE_BACKLOG.md) | Curated, prioritized backlog and the issue seeder |
 
 ## Roadmap
 
-- [ ] Complete optical tube assembly sourcing
-- [ ] Finalize harmonic drive mount design
-- [ ] Build OnStepX controller assembly
-- [ ] Deploy weather monitoring station
-- [ ] Integrate voice pipeline with observatory services
-- [ ] First light at Nevada dark sky site
+The authoritative, leverage-ranked program lives in
+[docs/CODEBASE_REVIEW.md](docs/CODEBASE_REVIEW.md) §6 and the
+[issue backlog](docs/ISSUE_BACKLOG.md) (milestones M1–M5). At a glance:
+
+- **M1 — Hygiene & Stabilization**: trustworthy green baseline
+- **M2 — Safety Gate**: system-wide abort + per-resource locks (gates autonomy)
+- **M3 — Night Executor**: chain slew → focus → solve → guide → capture
+- **M4 — Remote Surface**: off-site status + hard ABORT/PARK/CLOSE
+- **M5 — Advanced & Future**: fireball responder, Alpaca, hardware bring-up
+
+Hardware track: optics sourcing, harmonic-drive mount, OnStepX assembly,
+weather station, and first light at the Nevada dark-sky site.
 
 ## License
 
@@ -222,6 +231,11 @@ See [LICENSE](LICENSE) for full details.
 ## Contributing
 
 Contributions, feedback, and ideas are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+Each area of the codebase has an owning team — see [docs/TEAM.md](docs/TEAM.md)
+and [.github/CODEOWNERS](.github/CODEOWNERS). Browse the
+[issue backlog](docs/ISSUE_BACKLOG.md) for prioritized work, and pick up issues
+labeled `good first issue` to get started.
 
 Whether you're experienced with OnStepX, astrophotography automation, or edge AI — we'd love to hear from you.
 
